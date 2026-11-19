@@ -260,6 +260,25 @@ def get_selector_feature_model(feature_model, feature_id, path=None):
 
     return None, None
 
+
+def index_selector_features(feature_model):
+    """
+    Map each selector id to the (sub_feature, path) that get_selector_feature_model
+    returns for it: the first match, in the same order, found in one pass.
+    """
+    index = {}
+
+    def walk(model, path):
+        for i, child in enumerate(model.get("features", [])):
+            if child.get("id") and (
+                child.get("type") in SELECTOR_FEATURE_TYPES or _is_flat_coding_gene(child)
+            ):
+                index.setdefault(child["id"], (child, path + [i]))
+            walk(child, path + [i])
+
+    walk(feature_model, [])
+    return index
+
 def get_value_by_path(annotations, path):
     """
     Extract a value from the annotations given an index path for the features.
@@ -329,7 +348,7 @@ def _set_translation_qualifiers(output, cds_feature):
         output["translation_table"] = qualifiers["translation_table"]
 
 
-def get_internal_selector_model(annotations, selector_id, fix_exon=False):
+def get_internal_selector_model(annotations, selector_id, fix_exon=False, found=None):
     """
     Extract and flatten the selector model.
 
@@ -337,6 +356,8 @@ def get_internal_selector_model(annotations, selector_id, fix_exon=False):
         annotations: Root annotation structure containing genes and transcripts.
         selector_id: ID of the selector (gene, mRNA, ncRNA, or CDS).
         fix_exon: If True, creates a single exon spanning the entire transcript when none exist.
+        found: The (sub_feature, path) of the selector, if already known
+            (see index_selector_features).
 
     Returns:
         dict: Flattened selector model with keys:
@@ -348,7 +369,7 @@ def get_internal_selector_model(annotations, selector_id, fix_exon=False):
             - inverted: Boolean indicating reverse strand.
         None: If selector not found.
     """
-    feature_model, path = get_selector_feature_model(annotations, selector_id)
+    feature_model, path = found or get_selector_feature_model(annotations, selector_id)
 
     if not feature_model:
         if fix_exon:
@@ -652,7 +673,12 @@ def coordinate_system_from_mol_type(mol_type):
 
 
 def get_coordinate_system_from_selector_id(model, selector_id):
-    selector = get_selector_feature(model["annotations"], selector_id)
+    return coordinate_system_from_selector(
+        get_selector_feature(model["annotations"], selector_id)
+    )
+
+
+def coordinate_system_from_selector(selector):
     if selector.get("type") == "gene":
         return "c"
     return coordinate_system_from_mol_type(selector.get("type"))

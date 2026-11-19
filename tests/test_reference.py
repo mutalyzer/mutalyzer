@@ -1,7 +1,12 @@
 import pytest
 from mutalyzer_retriever.retriever import get_reference_model_segmented
 
-from mutalyzer.reference import get_internal_selector_model, get_selector_feature
+from mutalyzer.reference import (
+    get_internal_selector_model,
+    get_selector_feature,
+    get_selector_feature_model,
+    index_selector_features,
+)
 
 from .commons import monkey_patches
 
@@ -606,3 +611,19 @@ def test_get_internal_selector_model_mane_tag(tag, mane_tag):
     gene = {"id": "GENE", "type": "gene", "location": _location(0, 100), "features": [mrna]}
     annotations = {"id": "REF", "type": "record", "location": _location(0, 100), "features": [gene]}
     assert get_internal_selector_model(annotations, "ENST00000000001.1").get("tag") == mane_tag
+
+
+def test_index_selector_features_first_of_repeated_id():
+    # NM_1 is in two genes: the index keeps the first, as the search does.
+    def mrna(gene):
+        exon = {"id": f"exon-{gene}", "type": "exon", "location": _location(0, 10)}
+        return {"id": "NM_1", "type": "mRNA", "location": _location(0, 10), "features": [exon]}
+    genes = [
+        {"id": gene, "type": "gene", "location": _location(0, 10), "features": [mrna(gene)]}
+        for gene in ("A", "B")
+    ]
+    annotations = {"id": "REF", "type": "record", "location": _location(0, 10), "features": genes}
+    index = index_selector_features(annotations)
+    assert set(index) == {"NM_1"}
+    assert index["NM_1"] == get_selector_feature_model(annotations, "NM_1")
+    assert index["NM_1"][1] == [0, 0]

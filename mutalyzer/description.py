@@ -77,6 +77,7 @@ from .protein import (
 )
 from .reference import (
     coordinate_system_from_mol_type,
+    coordinate_system_from_selector,
     get_assembly_from_chr_id,
     get_coordinate_system_from_reference,
     get_coordinate_system_from_selector_id,
@@ -90,6 +91,7 @@ from .reference import (
     get_reference_id_from_model,
     get_selectors_ids,
     get_sequence_length,
+    index_selector_features,
     is_selector_in_reference,
     overlap_min_max,
     retrieve_reference,
@@ -848,19 +850,38 @@ class Description:
             self.references["reference"]["annotations"].update(overlapping_models)
 
         l_min, l_max = overlap_min_max(self.references["reference"], l_min, l_max)
+        annotations = self.references["reference"]["annotations"]
+        # Index the selectors once instead of searching the model per selector; only when
+        # to_hgvs_locations looks them up in this same reference model.
+        selectors = {}
+        if self.references.get(get_reference_id(from_model)) is self.references["reference"]:
+            selectors = index_selector_features(annotations)
         for selector in yield_overlap_ids(self.references["reference"], l_min, l_max):
             if selector["id"] != self.get_selector_id():
+                found = selectors.get(selector["id"])
+                if found:
+                    selector_c_s = coordinate_system_from_selector(found[0])
+                else:
+                    selector_c_s = get_coordinate_system_from_selector_id(
+                        self.references["reference"], selector["id"]
+                    )
                 # equivalent_descriptions is for DNA only (g/m/c/n).
                 # skip a p. selector reached via a bare gene -> CDS (for MT dna)
-                if get_coordinate_system_from_selector_id(self.references["reference"], selector["id"]) == "p":
+                if selector_c_s == "p":
                     continue
                 try:
+                    selector_model = None
+                    if found:
+                        selector_model = get_internal_selector_model(
+                            annotations, selector["id"], True, found
+                        )
                     converted_model = to_hgvs_locations(
                         model=from_model,
                         references=self.references,
-                        to_coordinate_system=None,
+                        to_coordinate_system=selector_c_s if found else None,
                         to_selector_id=selector["id"],
                         degenerate=True,
+                        selector_model=selector_model,
                     )
                 except TypeError:
                     continue
