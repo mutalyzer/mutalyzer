@@ -1203,6 +1203,68 @@ M2_TESTS = [
         "to_test": True,
     },
     # test_gi_reference_plain: gi numbers not supported in M3.
+    # Reference ids that are not RefSeq accessions (tests/data/assembly_index, synthetic).
+    {
+        "keywords": ["reference", "chromosome name"],
+        "input": "chr11:g.100del",
+        "errors": ["ECHROMOSOMEASREFERENCEID"],
+        "to_test": True,
+    },
+    {
+        "keywords": ["reference", "chromosome name", "not a GI number"],
+        "input": "7:g.100A>G",
+        "errors": ["ECHROMOSOMEASREFERENCEID"],
+        "to_test": True,
+    },
+    {
+        "keywords": ["reference", "UCSC sequence name"],
+        "input": "chr11_TEST0001v1_fix:g.4C>T",
+        "normalized": "NG_012337.1:g.4C>T",
+        "infos": ["ISEQUENCENAMETOID"],
+        "to_test": True,
+    },
+    {
+        "keywords": ["reference", "GRC sequence name"],
+        "input": "HG0000_TEST_PATCH:g.4C>T",
+        "normalized": "NG_012337.1:g.4C>T",
+        "infos": ["ISEQUENCENAMETOID"],
+        "to_test": True,
+    },
+    {
+        "keywords": ["reference", "assembly", "UCSC sequence name"],
+        "input": "GRCh38(chr11_TEST0001v1_fix):g.4C>T",
+        "normalized": "NG_012337.1:g.4C>T",
+        "infos": ["ASSEMBLY_CHROMOSOME_TO_ID"],
+        "to_test": True,
+    },
+    {
+        "keywords": ["reference", "assembly", "GenBank accession whose sequence also has a RefSeq accession: kept"],
+        "input": "GRCh38(L78833.1):g.100del",
+        "normalized": "L78833.1:g.100del",
+        "infos": ["ASSEMBLY_CHROMOSOME_TO_ID", "IREFSEQAVAILABLE"],
+        "to_test": True,
+    },
+    {
+        "keywords": ["reference", "GenBank accession whose sequence also has a RefSeq accession, lower case"],
+        "input": "l78833.1:g.100del",
+        "normalized": "L78833.1:g.100del",
+        "infos": ["ICORRECTEDREFERENCEID", "IREFSEQAVAILABLE"],
+        "to_test": True,
+    },
+    {
+        "keywords": ["reference", "GenBank accession without a RefSeq accession for its sequence, lower case"],
+        "input": "kj082064.1:g.100del",
+        "normalized": "KJ082064.1:g.100del",
+        "infos": ["ICORRECTEDREFERENCEID"],
+        "to_test": True,
+    },
+    {
+        "keywords": ["reference", "GenBank accession whose sequence also has a RefSeq accession"],
+        "input": "L78833.1:g.100del",
+        "normalized": "L78833.1:g.100del",
+        "infos": ["IREFSEQAVAILABLE"],
+        "to_test": True,
+    },
     # test_gi_reference_prefix:
     # test_gi_reference_prefix_colon:
     {

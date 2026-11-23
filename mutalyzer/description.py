@@ -15,7 +15,9 @@ from mutalyzer_mutator import mutate
 from mutalyzer_retriever.reference import (
     get_assembly_chromosome_accession,
     get_assembly_id,
+    get_chromosome_assembly,
     get_reference_mol_type,
+    resolve_reference_id,
 )
 from mutalyzer_retriever.related import get_cds_to_mrna
 from mutalyzer_retriever.request import Http400, RequestErrors
@@ -78,7 +80,6 @@ from .protein import (
 from .reference import (
     coordinate_system_from_mol_type,
     coordinate_system_from_selector,
-    get_assembly_from_chr_id,
     get_coordinate_system_from_reference,
     get_coordinate_system_from_selector_id,
     get_first_selector_id,
@@ -270,6 +271,9 @@ class Description:
         if self.only_variants and self.sequence and self._is_main_reference_path(path):
             return
 
+        if self._handle_sequence_name(reference_id, path):
+            return
+
         if self._handle_gene(reference_id, path):
             return
 
@@ -277,6 +281,47 @@ class Description:
             return
 
         self._retrieve_and_store_reference(reference_id, path)
+
+    def _handle_sequence_name(self, reference_id, path):
+        """
+        Check if reference_id names an assembly sequence instead of being a RefSeq accession
+        (checked before retrieving: a bare number would otherwise be fetched as an NCBI GI number,
+        e.g., 7 is X51700.1, a cow mRNA):
+        - a chromosome name given without its assembly (chr7, 7): an error with its chromosome
+          in each assembly;
+        - a UCSC or GRC name (chr1_KQ031383v1_fix): corrected to the accession;
+        - a GenBank accession whose sequence also has a RefSeq accession (KQ031383.1, also
+          NW_012132914.1): kept, with a hint about the RefSeq accession.
+        Returns True if handled, False otherwise.
+        """
+        resolved = resolve_reference_id(reference_id)
+        if not resolved:
+            return False
+
+        if resolved["reference_type"] == "chromosome":
+            options = {}
+            for assembly_id, option in resolved["options"].items():
+                modified_model = copy.deepcopy(self.corrected_model)
+                set_by_path(modified_model, path, option["chromosome_id"])
+                options[assembly_id] = [{**option, "description": model_to_string(modified_model)}]
+            self._add_error(errors.chromosome_as_reference_id(reference_id, options, path))
+        elif resolved["reference_type"] == "genbank":
+            accession = resolved["accession"]
+            if accession == reference_id and "refseq" not in resolved:
+                return False  # no RefSeq accession for this GenBank sequence: as any other id
+            if accession != reference_id:  # e.g., in lower case: as in the index
+                set_by_path(self.corrected_model, path, accession)
+                self.add_info(infos.corrected_reference_id(reference_id, accession, path))
+            self._retrieve_and_store_reference(accession, path)
+            if "refseq" in resolved:
+                hint = infos.refseq_available(accession, resolved["refseq"], path)
+                if hint not in self.infos:  # already given if the assembly was named
+                    self.add_info(hint)
+        else:
+            set_by_path(self.corrected_model, path, resolved["accession"])
+            self.add_info(infos.sequence_name_to_id(reference_id, resolved["accession"], path))
+            self._retrieve_and_store_reference(resolved["accession"], path)
+        return True
 
     def _handle_gene(self, reference_id, path):
         """
@@ -289,13 +334,15 @@ class Description:
 
         descriptions = {}
         for chr_id in suggestions:
-            a_id = get_assembly_from_chr_id(chr_id)
+            assembly = get_chromosome_assembly(chr_id) or {}
             if chr_id:
                 _descriptions = self._generate_gene_transcript_suggestions(
                     self.corrected_model, chr_id, suggestions[chr_id], path
                 )
                 if _descriptions:
-                    descriptions[a_id] = _descriptions
+                    for entry in _descriptions:
+                        entry.update({k: v for k, v in assembly.items() if k != "assembly_id"})
+                    descriptions.setdefault(assembly.get("assembly_id"), []).extend(_descriptions)
         self._add_error(errors.gene_as_reference_id(reference_id, list(suggestions.keys()), descriptions, path))
 
         return True
@@ -1549,12 +1596,14 @@ class Description:
             s_id = get_selector_id(
                 get_submodel_by_path(self.corrected_model, path[:-2])
             )
-            chromosome_id = get_assembly_chromosome_accession(r_id, s_id)
-            if chromosome_id:
-                _set_new_ids(path, chromosome_id)
-                self.add_info(
-                    infos.assembly_chromosome_to_id(r_id, s_id, chromosome_id)
-                )
+            resolved = resolve_reference_id(r_id, s_id)
+            if resolved:
+                _set_new_ids(path, resolved["accession"])
+                self.add_info(infos.assembly_chromosome_to_id(r_id, s_id, resolved["accession"]))
+                if "refseq" in resolved:  # the GenBank sequence also has a RefSeq accession
+                    self.add_info(
+                        infos.refseq_available(resolved["accession"], resolved["refseq"], path)
+                    )
             else:
                 chromosome_id = get_chromosome_from_selector(a_id, s_id)
                 if chromosome_id:

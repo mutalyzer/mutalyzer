@@ -11,6 +11,24 @@ def corrected_reference_id(original_id, corrected_id, path):
     }
 
 
+def sequence_name_to_id(sequence_name, reference_id, path):
+    # chr1_KQ031383v1_fix:g.100del
+    return {
+        "code": "ISEQUENCENAMETOID",
+        "details": f"`{sequence_name}` corrected to {reference_id}.",
+        "paths": [path],
+    }
+
+
+def refseq_available(reference_id, refseq_id, path):
+    # KQ031383.1:g.100del
+    return {
+        "code": "IREFSEQAVAILABLE",
+        "details": f"`{reference_id}` is also available as the RefSeq {refseq_id}, which includes the annotation.",
+        "paths": [path],
+    }
+
+
 def corrected_lrg_reference(original_id, lrg_model, path):
     return {
         "code": "ICORRECTEDLRGREFERENCE",

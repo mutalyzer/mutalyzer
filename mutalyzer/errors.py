@@ -14,13 +14,32 @@ def mismatch(input_description, model_description):
         "details": f"Model description {model_description} differs from the input description {input_description}.",
     }
 
+def _only_organism(options):
+    # E.g., " Options are given for Homo sapiens (human) only." (all options of one known organism).
+    organisms = {o.get("organism") for entries in options.values() for o in entries}
+    if len(organisms) == 1 and None not in organisms:
+        return f" Options are given for {organisms.pop()} only."
+    return ""
+
 def gene_as_reference_id(gene_name, chr_ids, options, path):
     # SDHD:c.274G>T
     return {
         "code": "EGENEASREFERENCEID",
-        "details": f"`{gene_name}` is an invalid reference identifier; it appears to be a gene name.",
+        "details": f"`{gene_name}` is an invalid reference identifier; it appears to be a gene name."
+        + _only_organism(options),
         "gene": gene_name,
         "chr_ids": chr_ids,
+        "options": options,
+        "paths": [path],
+    }
+
+def chromosome_as_reference_id(chromosome, options, path):
+    # chr7:g.100A>G, 7:g.100A>G
+    return {
+        "code": "ECHROMOSOMEASREFERENCEID",
+        "details": f"`{chromosome}` is an invalid reference identifier; it appears to be a chromosome name."
+        + _only_organism(options),
+        "chromosome": chromosome,
         "options": options,
         "paths": [path],
     }

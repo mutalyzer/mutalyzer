@@ -1,4 +1,8 @@
+import json
+
 import pytest
+from mutalyzer_retriever.configuration import settings
+from mutalyzer_retriever.reference import _chromosome_ids
 
 from mutalyzer.normalizer import normalize
 
@@ -174,3 +178,53 @@ def test_only_variants_errors(description, sequence, codes):
     assert codes == [
         error["code"] for error in normalize(description, True, sequence)["errors"]
     ]
+
+
+def test_chromosome_name_options():
+    error = normalize("chr11:g.100del")["errors"][0]
+    human = {"taxon": "9606", "organism": "Homo sapiens (human)"}
+    assert error["options"] == {
+        "T2T": [{"chromosome_id": "NC_060935.1", "description": "NC_060935.1:g.100del", **human}],
+        "GRCH38": [{"chromosome_id": "NC_000011.10", "description": "NC_000011.10:g.100del", **human}],
+        "GRCH37": [{"chromosome_id": "NC_000011.9", "description": "NC_000011.9:g.100del", **human}],
+    }
+    assert error["details"].endswith("Options are given for Homo sapiens (human) only.")
+
+
+@pytest.mark.parametrize("reference_id", ["KJ082064.1", "kj082064.1"])
+def test_no_refseq_hint_for_a_genbank_only_sequence(reference_id):
+    # KJ082064.1 has no RefSeq accession in the (synthetic) index.
+    codes = [info["code"] for info in normalize(f"{reference_id}:g.100del").get("infos", [])]
+    assert "IREFSEQAVAILABLE" not in codes
+
+
+def test_gene_options_with_unknown_chromosomes(monkeypatch):
+    # Suggestions on accessions outside the stored assemblies are all kept (not overwritten),
+    # and the "only one organism" sentence needs every option to have that organism.
+    monkeypatch.setattr(
+        "mutalyzer.description.get_gene_suggestions",
+        lambda gene: {
+            "NC_000017.11": [{"id": "NM_007294.4"}],
+            "NT_000001.1": [{"id": "NM_007294.4"}],
+            "NT_000002.1": [{"id": "NM_007294.4"}],
+        },
+    )
+    error = normalize("BRCA1:c.100del")["errors"][0]
+    assert sum(len(options) for options in error["options"].values()) == 3
+    assert "only" not in error["details"]
+
+
+def test_refseq_hint_from_the_named_assembly(monkeypatch, tmp_path):
+    # L78833.1 points to different RefSeq accessions in two (synthetic) assemblies, so it is
+    # ambiguous on its own: the hint comes from the assembly that was named, once.
+    for assembly_id, refseq_id in (("GRCh38", "NG_012337.1"), ("GRCh37", "NG_000000.1")):
+        index = {"assembly_id": assembly_id, "releases": {"1": "x"},
+                 "sequences": {refseq_id: {"genbank": "L78833.1", "releases": ["1"]}}}
+        (tmp_path / f"{assembly_id}.sequences.json").write_text(json.dumps(index))
+    monkeypatch.setitem(settings, "MUTALYZER_ASSEMBLY_INDEX_DIR", str(tmp_path))
+    _chromosome_ids.cache_clear()
+    output = normalize("GRCh38(L78833.1):g.100del")
+    assert output["normalized_description"] == "L78833.1:g.100del"
+    assert [info["code"] for info in output["infos"]] == ["ASSEMBLY_CHROMOSOME_TO_ID", "IREFSEQAVAILABLE"]
+    assert "NG_012337.1" in output["infos"][1]["details"]
+    _chromosome_ids.cache_clear()
