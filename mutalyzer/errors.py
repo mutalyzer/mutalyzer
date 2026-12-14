@@ -22,9 +22,9 @@ def _only_organism(options):
         return f" Options are given for {organisms.pop()} only."
     return ""
 
-def gene_as_reference_id(gene_name, chr_ids, options, path):
+def gene_as_reference_id(gene_name, chr_ids, options, path, note=None):
     # SDHD:c.274G>T
-    return {
+    error = {
         "code": "EGENEASREFERENCEID",
         "details": f"`{gene_name}` is an invalid reference identifier; it appears to be a gene name."
         + _only_organism(options),
@@ -33,6 +33,11 @@ def gene_as_reference_id(gene_name, chr_ids, options, path):
         "options": options,
         "paths": [path],
     }
+    if note:
+        # E.g., SDHD:g.274G>T: the options use c. or n.
+        error["details"] += f" {note}"
+        error["note"] = note
+    return error
 
 def chromosome_as_reference_id(chromosome, options, path):
     # chr7:g.100A>G, 7:g.100A>G
@@ -45,18 +50,60 @@ def chromosome_as_reference_id(chromosome, options, path):
         "paths": [path],
     }
 
-def selector_options(selector_id, selector_type, options, path):
+def selector_options(selector_id, selector_type, options, path, note=None):
     # Gene name only: NG_007485.1(CDKN2A):n.204_205insATC
     # Gene name with some old format: NG_007485.1(CDKN2A_v001):n.204_205insATC
     # HGNC id: NG_007485.1(1787):n.204_205insATC
     # Check if it should be merged with EGENEASREFERENCEID.
     # For a transcript accession without a version it could be raised as well.
-    return {
+    error = {
         "code": "ESELECTOROPTIONS",
         "details": f"`{selector_id}` is an invalid selector; it was identified as a `{selector_type}` selector.",
         "options": options,
         "paths": [path],
     }
+    if note:
+        # E.g., NG_007485.1(CDKN2A):g.204_205insATC: the options use c. or n.
+        error["details"] += f" {note}"
+        error["note"] = note
+    return error
+
+def _quoted(gene_name):
+    return f"`{gene_name}`" if gene_name else "It"
+
+
+def _on(reference_id):
+    # Only the transcripts on that reference are options, e.g., NG_007485.1(CDKN2A).
+    return f" on `{reference_id}`" if reference_id else ""
+
+
+def gene_other_transcripts_note(gene_name, coordinate_system, reference_id=None):
+    # SDHD:n.274G>T: the options use c., since SDHD has no non-coding transcripts.
+    kind, other = ("coding", "n") if coordinate_system == "c" else ("non-coding", "c")
+    return (
+        f"{_quoted(gene_name)} has no {kind} transcripts{_on(reference_id)}, so the"
+        f" options use `{other}.` instead of `{coordinate_system}.`. Check the positions,"
+        " as these coordinate systems use different numbering."
+    )
+
+
+def gene_no_coding_transcripts_note(gene_name, reference_id=None):
+    # A p. description with a gene that has only non-coding transcripts.
+    return (
+        f"{_quoted(gene_name)} has no coding transcripts{_on(reference_id)}, so there is"
+        " no protein to describe."
+    )
+
+
+def gene_coordinate_system_note(gene_name, coordinate_system):
+    # SDHD:g.274G>T: the options use c. or n.
+    return (
+        f"{_quoted(gene_name)} is a gene name. Its transcripts cannot be described using"
+        f" the `{coordinate_system}.` coordinate system. The suggested descriptions use"
+        " `c.` or `n.`, depending on the transcript. Check the positions, as these"
+        " coordinate systems use different numbering."
+    )
+
 
 def reference_not_retrieved(reference_id, path):
     # NO_REF:g.100del

@@ -14,9 +14,10 @@ from mutalyzer_hgvs_parser.exceptions import (
 from mutalyzer_mutator import mutate
 from mutalyzer_retriever.reference import (
     ASSEMBLIES,
+    ASSEMBLY_ORGANISMS,
+    get_annotation_age,
     get_assembly_chromosome_accession,
     get_assembly_id,
-    get_chromosome_assembly,
     get_reference_mol_type,
     resolve_reference_id,
 )
@@ -25,7 +26,7 @@ from mutalyzer_retriever.request import Http400, RequestErrors
 from mutalyzer_retriever.retriever import (
     ReferenceParseError,
     get_chromosome_from_selector,
-    get_gene_suggestions,
+    get_gene_references,
     get_overlap_models,
     get_transcript_references,
 )
@@ -85,14 +86,16 @@ from .reference import (
     get_coordinate_system_from_reference,
     get_coordinate_system_from_selector_id,
     get_first_selector_id,
+    get_gene_by_hgnc,
+    get_gene_selector_ids,
     get_gene_selectors,
-    get_gene_selectors_hgnc,
     get_internal_selector_model,
     get_mane_tag_value,
     get_non_partial_references,
     get_only_selector_id,
     get_protein_selector_model,
     get_reference_id_from_model,
+    get_selector_feature,
     get_selectors_ids,
     get_sequence_length,
     index_selector_features,
@@ -101,6 +104,7 @@ from .reference import (
     overlap_min_max,
     retrieve_reference,
     slice_to_selector,
+    with_annotation_releases,
     yield_overlap_ids,
 )
 from .util import (
@@ -126,6 +130,102 @@ def _slices_differ(chr_id, s_id):
     return slice_to_selector(
         retrieve_reference(chr_id, s_id)[0], s_id, True
     ) != slice_to_selector(retrieve_reference(s_id, s_id)[0], s_id)
+
+
+def _select_by_coordinate_system(
+    gene_name, coordinate_system, options, reference_id=None
+):
+    """
+    The options of a gene to suggest for the coordinate system of the description, each
+    with the coordinate system to use, and a note if that is not the given one.
+
+    The options are [(option, the coordinate system of its transcript)]: c or n, "" for
+    another type (e.g., a CDS), or None if unknown (e.g., with an older index). Per given
+    coordinate system:
+
+    - c.: the coding transcripts, else the non-coding ones with n. (note);
+    - n.: the non-coding transcripts, else the coding ones with c. (note);
+    - p.: the coding transcripts (if none, a note);
+    - r.: both;
+    - none: each its own c. or n.;
+    - another one (g., m.): each its own c. or n. (note).
+
+    An unknown one is kept, with the given coordinate system. With reference_id, the
+    options are the transcripts on that reference only (the notes say so).
+    """
+    def coordinate_system_for(transcript_c_s):
+        # False: not suggested.
+        if transcript_c_s is None:
+            return coordinate_system
+        if transcript_c_s not in ("c", "n"):
+            return False
+        if coordinate_system in ("c", "n"):
+            return transcript_c_s if transcript_c_s == coordinate_system else False
+        if coordinate_system == "p":
+            return "p" if transcript_c_s == "c" else False
+        if coordinate_system == "r":
+            return "r"
+        return transcript_c_s
+
+    selected = []
+    for option, transcript_c_s in options:
+        c_s = coordinate_system_for(transcript_c_s)
+        if c_s is not False:
+            selected.append((option, c_s))
+    if selected:
+        if coordinate_system not in (None, "c", "n", "r", "p") and any(
+            c_s in ("c", "n") for _, c_s in selected
+        ):
+            return selected, errors.gene_coordinate_system_note(
+                gene_name, coordinate_system
+            )
+        return selected, None
+    if coordinate_system in ("c", "n"):
+        fallback = [(option, c_s) for option, c_s in options if c_s in ("c", "n")]
+        if fallback:
+            return fallback, errors.gene_other_transcripts_note(
+                gene_name, coordinate_system, reference_id
+            )
+    if coordinate_system == "p" and any(c_s == "n" for _, c_s in options):
+        return selected, errors.gene_no_coding_transcripts_note(gene_name, reference_id)
+    return selected, None
+
+
+def _gene_transcript_options(references):
+    """
+    The transcripts of the gene references as options for _select_by_coordinate_system:
+    [((reference index, transcript), its coordinate system)], None if the index has no
+    type.
+    """
+    options = []
+    for i, reference in enumerate(references):
+        for transcript in reference["transcripts"]:
+            if "type" in transcript:
+                c_s = coordinate_system_from_selector(transcript) or ""
+            else:
+                c_s = None
+            options.append(((i, transcript), c_s))
+    return options
+
+
+def _assembly_group(reference, entry):
+    """
+    The newest assembly where the transcript of entry is still annotated on the reference
+    (e.g., GRCh37 for NM_033032.3 on NW_003871091.1), else the newest of the reference.
+    """
+    last_release = entry.get("last_annotation_release", {})
+    assemblies = [get_assembly_id(assembly) for assembly in reference["assemblies"]]
+    current = [
+        get_assembly_id(assembly)
+        for assembly in reference["assemblies"]
+        if assembly not in last_release
+    ]
+    # The newest one where still annotated, else the newest one.
+    for candidates in (current, assemblies):
+        for assembly_id in ASSEMBLIES:
+            if assembly_id in candidates:
+                return assembly_id
+    return None
 
 
 class Description:
@@ -332,22 +432,45 @@ class Description:
         Check if reference_id is a gene name and handle it.
         Returns True if it was a gene (whether successful or error), False otherwise.
         """
-        suggestions = get_gene_suggestions(reference_id)
-        if not suggestions:
+        references = get_gene_references(reference_id)
+        if not references:
             return False
 
+        # By the coordinate system (e.g., only coding transcripts for c.), for the whole gene.
+        # Of the description (part) with the gene, e.g., an inserted one.
+        coordinate_system = get_submodel_by_path(self.corrected_model, path[:-2]).get("coordinate_system")
+        selected, note = _select_by_coordinate_system(
+            reference_id, coordinate_system, _gene_transcript_options(references)
+        )
+        # Per reference (not by id: a gene can have separate loci on one, e.g., CNTNAP3B on NC_000009.11).
+        by_reference = {}
+        for (i, transcript), c_s in selected:
+            by_reference.setdefault(i, []).append((transcript, c_s))
+
         descriptions = {}
-        for chr_id in suggestions:
-            assembly = get_chromosome_assembly(chr_id) or {}
-            if chr_id:
-                _descriptions = self._generate_gene_transcript_suggestions(
-                    self.corrected_model, chr_id, suggestions[chr_id], path
-                )
-                if _descriptions:
-                    for entry in _descriptions:
-                        entry.update({k: v for k, v in assembly.items() if k != "assembly_id"})
-                    descriptions.setdefault(assembly.get("assembly_id"), []).extend(_descriptions)
-        self._add_error(errors.gene_as_reference_id(reference_id, list(suggestions.keys()), descriptions, path))
+        for i, options in by_reference.items():
+            reference = references[i]
+            assemblies = reference["assemblies"]
+
+            def annotation_age(option):
+                transcript, _ = option
+                return get_annotation_age({**transcript, "assemblies": assemblies})
+
+            # Still annotated first (e.g., NM_182705.3 before NM_182705.2).
+            transcripts = []
+            for transcript, c_s in sorted(options, key=annotation_age):
+                last_release = transcript.get("last_annotation_release")
+                transcript = with_annotation_releases(transcript, reference["id"], assemblies, last_release)
+                transcripts.append((transcript, c_s))
+            suggestions = self._generate_gene_transcript_suggestions(
+                self.corrected_model, reference["id"], transcripts, path
+            )
+            for entry in suggestions:
+                group = _assembly_group(reference, entry)
+                entry.update(ASSEMBLY_ORGANISMS.get(group, {}))
+                descriptions.setdefault(group, []).append(entry)
+        chr_ids = list(dict.fromkeys(reference["id"] for reference in references))
+        self._add_error(errors.gene_as_reference_id(reference_id, chr_ids, descriptions, path, note))
 
         return True
 
@@ -380,17 +503,20 @@ class Description:
 
     def _generate_gene_transcript_suggestions(self, model, chr_id, transcript_options, path):
         """
-        Generate suggested descriptions for each transcript option of a gene.
+        Generate suggested descriptions for each transcript option of a gene, with the
+        coordinate system to use (transcript_options: [(transcript, coordinate system)]).
         """
         suggestions = []
 
-        for transcript in transcript_options:
+        for transcript, coordinate_system in transcript_options:
             transcript_id = transcript.get("id")
             if not transcript_id:
                 continue
 
             modified_model = copy.deepcopy(model)
             set_by_path(modified_model, path[:-1], {"id": chr_id, "selector": {"id": transcript_id}})
+            if coordinate_system:
+                get_submodel_by_path(modified_model, path[:-2])["coordinate_system"] = coordinate_system
 
             entry = {
                 "description": model_to_string(modified_model),
@@ -400,6 +526,17 @@ class Description:
 
             if transcript.get("tag"):
                 entry["tag"] = transcript["tag"]
+            for key in ("last_annotation_release", "annotation_releases", "annotation_assemblies"):
+                if transcript.get(key):
+                    entry[key] = transcript[key]
+            # Partial on the reference (e.g., NM_182705.3 on chr17): also on its best non-partial one.
+            if transcript.get("partial"):
+                entry["partial"] = True
+                non_partial = get_non_partial_references(transcript_id, chr_id)
+                if non_partial:
+                    set_by_path(modified_model, path[:-1], {"id": non_partial[0]["id"], "selector": {"id": transcript_id}})
+                    entry["non_partial_reference"] = non_partial[0]
+                    entry["non_partial_description"] = model_to_string(modified_model)
 
             suggestions.append(entry)
 
@@ -482,20 +619,67 @@ class Description:
             )
         )
 
-    def _generate_gene_transcript_suggestions_selectors(self, reference_id, model, transcript_options, path):
-        suggestions = []
+    def _generate_gene_transcript_suggestions_selectors(
+        self, reference_id, model, transcript_options, path, gene_name=None
+    ):
+        # Their last release, if not annotated in the newest one, and the release names (see the gene references).
+        references = get_gene_references(gene_name) if gene_name else []
+        gene_reference = next(
+            (reference for reference in references if reference["id"] == reference_id), None
+        )
+        gene_transcripts = {}
+        if gene_reference:
+            gene_transcripts = {
+                transcript["id"]: transcript for transcript in gene_reference["transcripts"]
+            }
+        # Each feature looked up once, in one pass over the model (e.g., a chromosome).
+        annotations = self.references[reference_id]["annotations"]
+        found = index_selector_features(annotations, transcript_options)
+        features = {}
         for transcript_id in transcript_options:
+            if transcript_id in found:
+                features[transcript_id] = found[transcript_id][0]
+            else:
+                features[transcript_id] = get_selector_feature(annotations, transcript_id)
+        # By the coordinate system (e.g., only coding transcripts for c.).
+        options = [
+            (transcript_id, coordinate_system_from_selector(features[transcript_id]) or "")
+            for transcript_id in transcript_options
+        ]
+        # Of the description (part) with the selector, e.g., an inserted one.
+        coordinate_system = get_submodel_by_path(model, path[:-3]).get("coordinate_system")
+        selected, note = _select_by_coordinate_system(
+            gene_name, coordinate_system, options, reference_id
+        )
+        suggestions = []
+        for transcript_id, coordinate_system in selected:
             modified_model = copy.deepcopy(model)
             set_by_path(modified_model, path, transcript_id)
-            coordinate_system = get_coordinate_system_from_selector_id(self.references[reference_id], transcript_id)
             if coordinate_system:
-                modified_model["coordinate_system"] = coordinate_system
+                get_submodel_by_path(modified_model, path[:-3])["coordinate_system"] = coordinate_system
             entry = {
                 "description": model_to_string(modified_model),
                 "transcript_id": transcript_id,
+                "reference_id": reference_id,
             }
+            last_release = gene_transcripts.get(transcript_id, {}).get("last_annotation_release")
+            if last_release:
+                entry["last_annotation_release"] = last_release
+            if gene_reference:
+                entry["assemblies"] = gene_reference["assemblies"]
+                entry = with_annotation_releases(entry, reference_id, gene_reference["assemblies"], last_release)
+            # Partial on the reference (e.g., NM_182705.3 on chr17): also on its best non-partial one.
+            feature = features[transcript_id]
+            if feature and is_partial_selector(feature):
+                entry["partial"] = True
+                non_partial = get_non_partial_references(transcript_id, reference_id)
+                if non_partial:
+                    # The reference of the selector, e.g., of an inserted part.
+                    set_by_path(modified_model, path[:-2] + ("id",), non_partial[0]["id"])
+                    entry["non_partial_reference"] = non_partial[0]
+                    entry["non_partial_description"] = model_to_string(modified_model)
             suggestions.append(entry)
-        return suggestions
+        return suggestions, note
 
     def handle_selector_not_found(self, reference_id, selector_id, path):
         """
@@ -512,8 +696,10 @@ class Description:
             self._correct_selector_id(path, selector_id, gene_selectors[0], "gene name")
             return
         if len(gene_selectors) > 1:
-            options = self._generate_gene_transcript_suggestions_selectors(reference_id, self.corrected_model, gene_selectors, path)
-            self._add_error(errors.selector_options(selector_id, "gene", options, path))
+            options, note = self._generate_gene_transcript_suggestions_selectors(
+                reference_id, self.corrected_model, gene_selectors, path, selector_id
+            )
+            self._add_error(errors.selector_options(selector_id, "gene", options, path, note))
             return
         if "_v" in selector_id:
             gene_name = selector_id.split("_v")[0]
@@ -526,18 +712,22 @@ class Description:
                 )
                 return
             if len(gene_selectors) > 1:
-                options = self._generate_gene_transcript_suggestions_selectors(reference_id, self.corrected_model, gene_selectors, path)
-                self._add_error(errors.selector_options(gene_name, "gene", options, path))
+                options, note = self._generate_gene_transcript_suggestions_selectors(
+                    reference_id, self.corrected_model, gene_selectors, path, gene_name
+                )
+                self._add_error(errors.selector_options(gene_name, "gene", options, path, note))
                 return
-        gene_selectors = get_gene_selectors_hgnc(
-            selector_id, self.references[reference_id]
-        )
+        gene = get_gene_by_hgnc(selector_id, self.references[reference_id])
+        gene_selectors = get_gene_selector_ids(gene) if gene else []
         if len(gene_selectors) == 1:
             self._correct_selector_id(path, selector_id, gene_selectors[0], "gene HGNC")
             return
         if len(gene_selectors) > 1:
-            options = self._generate_gene_transcript_suggestions_selectors(reference_id, self.corrected_model, gene_selectors, path)
-            self._add_error(errors.selector_options(selector_id, "gene HGNC", options, path))
+            # By its name, as in the gene references.
+            options, note = self._generate_gene_transcript_suggestions_selectors(
+                reference_id, self.corrected_model, gene_selectors, path, gene["id"]
+            )
+            self._add_error(errors.selector_options(selector_id, "gene HGNC", options, path, note))
             return
         self._add_error(errors.no_selector_found(reference_id, selector_id, path))
 

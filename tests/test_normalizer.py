@@ -202,16 +202,343 @@ def test_gene_options_with_unknown_chromosomes(monkeypatch):
     # Suggestions on accessions outside the stored assemblies are all kept (not overwritten),
     # and the "only one organism" sentence needs every option to have that organism.
     monkeypatch.setattr(
-        "mutalyzer.description.get_gene_suggestions",
-        lambda gene: {
-            "NC_000017.11": [{"id": "NM_007294.4"}],
-            "NT_000001.1": [{"id": "NM_007294.4"}],
-            "NT_000002.1": [{"id": "NM_007294.4"}],
-        },
+        "mutalyzer.description.get_gene_references",
+        lambda gene: [
+            {
+                "id": "NC_000017.11",
+                "assemblies": ["GRCh38"],
+                "transcripts": [{"id": "NM_007294.4"}],
+            },
+            {
+                "id": "NT_000001.1",
+                "assemblies": [],
+                "transcripts": [{"id": "NM_007294.4"}],
+            },
+            {
+                "id": "NT_000002.1",
+                "assemblies": [],
+                "transcripts": [{"id": "NM_007294.4"}],
+            },
+        ],
     )
     error = normalize("BRCA1:c.100del")["errors"][0]
     assert sum(len(options) for options in error["options"].values()) == 3
     assert "only" not in error["details"]
+
+
+def test_gene_options_on_a_patch(monkeypatch):
+    # A patch is grouped under its assembly, which comes with the gene references.
+    monkeypatch.setattr(
+        "mutalyzer.description.get_gene_references",
+        lambda gene: [
+            {
+                "id": "NC_000017.11",
+                "assemblies": ["GRCh38"],
+                "transcripts": [{"id": "NM_182705.2"}],
+            },
+            {
+                "id": "NW_017363817.1",
+                "assemblies": ["GRCh38"],
+                "transcripts": [{"id": "NM_182705.3"}],
+            },
+        ],
+    )
+    error = normalize("RFLNB:c.8G>A")["errors"][0]
+    assert error["chr_ids"] == ["NC_000017.11", "NW_017363817.1"]
+    assert [o["chromosome_id"] for o in error["options"]["GRCH38"]] == error["chr_ids"]
+    assert error["details"].endswith("Options are given for Homo sapiens (human) only.")
+
+
+def test_gene_options_partial_on_reference(monkeypatch):
+    # A transcript partial on the reference is also suggested on its best non-partial reference.
+    monkeypatch.setattr(
+        "mutalyzer.description.get_gene_references",
+        lambda gene: [
+            {
+                "id": "NC_000017.11",
+                "assemblies": ["GRCh38"],
+                "transcripts": [
+                    {"id": "NM_182705.3", "type": "mRNA", "partial": True},
+                    {"id": "NM_182705.2", "type": "mRNA", "partial": True},
+                ],
+            }
+        ],
+    )
+    non_partial = {"id": "NW_017363817.1", "assemblies": ["GRCh38"]}
+    monkeypatch.setattr(
+        "mutalyzer.reference.get_transcript_references",
+        lambda t: (
+            [{"id": "NC_000017.11", "assemblies": ["GRCh38"], "partial": True}]
+            + ([non_partial] if t == "NM_182705.3" else [])
+        ),
+    )
+    options = normalize("RFLNB:c.8G>A")["errors"][0]["options"]["GRCH38"]
+    assert [(o["transcript_id"], o["partial"]) for o in options] == [
+        ("NM_182705.3", True),
+        ("NM_182705.2", True),
+    ]
+    assert options[0]["non_partial_reference"] == non_partial
+    assert options[0]["non_partial_description"] == "NW_017363817.1(NM_182705.3):c.8G>A"
+    assert "non_partial_description" not in options[1]
+
+
+def test_gene_options_still_annotated_first(monkeypatch):
+    # NM_182705.2 is only in older releases on the chromosome: listed after NM_182705.3, with its last release.
+    last_release = {"GRCh38": "20230315"}
+    monkeypatch.setattr(
+        "mutalyzer.description.get_gene_references",
+        lambda gene: [
+            {
+                "id": "NC_000017.11",
+                "assemblies": ["GRCh38"],
+                "transcripts": [
+                    {"id": "NM_182705.2", "last_annotation_release": last_release},
+                    {"id": "NM_182705.3"},
+                ],
+            }
+        ],
+    )
+    options = normalize("RFLNB:c.8G>A")["errors"][0]["options"]["GRCH38"]
+    assert [o["transcript_id"] for o in options] == ["NM_182705.3", "NM_182705.2"]
+    assert "last_annotation_release" not in options[0]
+    assert options[1]["last_annotation_release"] == last_release
+
+
+def test_gene_options_where_still_annotated(monkeypatch):
+    # On a sequence of both assemblies, NM_033032.3 is only annotated in GRCh37: listed there.
+    monkeypatch.setattr(
+        "mutalyzer.description.get_gene_references",
+        lambda gene: [
+            {
+                "id": "NW_003871091.1",
+                "assemblies": ["GRCh38", "GRCh37"],
+                "transcripts": [
+                    {
+                        "id": "NM_033032.3",
+                        "type": "mRNA",
+                        "last_annotation_release": {"GRCh38": None},
+                    },
+                    {
+                        "id": "XM_017030240.1",
+                        "type": "mRNA",
+                        "last_annotation_release": {"GRCh37": None},
+                    },
+                    {
+                        "id": "NM_033032.2",
+                        "type": "mRNA",
+                        "last_annotation_release": {
+                            "GRCh38": None,
+                            "GRCh37": "20190906",
+                        },
+                    },
+                ],
+            }
+        ],
+    )
+    options = normalize("KRTAP2-2:c.10del")["errors"][0]["options"]
+    assert {a: [o["transcript_id"] for o in o_s] for a, o_s in options.items()} == {
+        "GRCH38": ["XM_017030240.1", "NM_033032.2"],
+        "GRCH37": ["NM_033032.3"],
+    }
+
+
+def test_gene_options_separate_loci(monkeypatch):
+    # CNTNAP3B has two loci on NC_000009.11: both transcripts suggested, the reference listed once.
+    monkeypatch.setattr(
+        "mutalyzer.description.get_gene_references",
+        lambda gene: [
+            {
+                "id": "NC_000009.11",
+                "assemblies": ["GRCh37"],
+                "transcripts": [{"id": "NM_001201380.3", "type": "mRNA"}],
+            },
+            {
+                "id": "NC_000009.11",
+                "assemblies": ["GRCh37"],
+                "transcripts": [{"id": "NM_001201380.2", "type": "mRNA"}],
+            },
+        ],
+    )
+    error = normalize("CNTNAP3B:c.10del")["errors"][0]
+    assert [o["transcript_id"] for o in error["options"]["GRCH37"]] == [
+        "NM_001201380.3",
+        "NM_001201380.2",
+    ]
+    assert error["chr_ids"] == ["NC_000009.11"]
+
+
+@pytest.mark.parametrize(
+    "description, options, note",
+    [
+        ("RFLNB:c.8G>A", ["NC_000017.11(NM_182705.3):c.8G>A"], False),
+        ("RFLNB:n.8G>A", ["NC_000017.11(NR_000001.1):n.8G>A"], False),
+        (
+            "RFLNB:r.8g>a",
+            ["NC_000017.11(NM_182705.3):r.8g>a", "NC_000017.11(NR_000001.1):r.8g>a"],
+            False,
+        ),
+        (
+            "RFLNB:8G>A",
+            ["NC_000017.11(NM_182705.3):c.8G>A", "NC_000017.11(NR_000001.1):n.8G>A"],
+            False,
+        ),
+        (
+            "RFLNB:g.8G>A",
+            ["NC_000017.11(NM_182705.3):c.8G>A", "NC_000017.11(NR_000001.1):n.8G>A"],
+            True,
+        ),
+    ],
+)
+def test_gene_options_coordinate_system(monkeypatch, description, options, note):
+    # Only coding transcripts for c., non-coding ones for n., and their own for none or g.
+    monkeypatch.setattr(
+        "mutalyzer.description.get_gene_references",
+        lambda gene: [
+            {
+                "id": "NC_000017.11",
+                "assemblies": ["GRCh38"],
+                "transcripts": [
+                    {"id": "NM_182705.3", "type": "mRNA"},
+                    {"id": "NR_000001.1", "type": "ncRNA"},
+                    {"id": "id-RFLNB", "type": "exon"},
+                ],
+            }
+        ],
+    )
+    error = normalize(description)["errors"][0]
+    assert sorted(o["description"] for o in error["options"]["GRCH38"]) == options
+    assert ("note" in error) == note
+
+
+def test_gene_selector_options_coordinate_system():
+    # NG_007485.1 has only coding CDKN2A transcripts: c. for n. and for g., with a note.
+    for description, note in [
+        ("NG_007485.1(CDKN2A):c.204_205insATC", None),
+        (
+            "NG_007485.1(CDKN2A):n.204_205insATC",
+            "`CDKN2A` has no non-coding transcripts on `NG_007485.1`, so",
+        ),
+        (
+            "NG_007485.1(CDKN2A):g.204_205insATC",
+            "`CDKN2A` is a gene name. Its transcripts cannot",
+        ),
+    ]:
+        error = normalize(description)["errors"][0]
+        assert [o["description"] for o in error["options"]] == [
+            "NG_007485.1(NM_058195.3):c.204_205insATC",
+            "NG_007485.1(NM_000077.4):c.204_205insATC",
+        ]
+        assert (
+            error.get("note") is None if note is None else error["note"].startswith(note)
+        )
+    options = normalize("NG_007485.1(CDKN2A):r.204_205insauc")["errors"][0]["options"]
+    assert {o["description"].split(":")[1][:2] for o in options} == {"r."}
+    # Of the inserted part only, not of the outer description.
+    options = normalize("NG_012337.1:g.136delinsNG_007485.1(CDKN2A):g.200")["errors"][0][
+        "options"
+    ]
+    assert [o["description"] for o in options] == [
+        "NG_012337.1:g.136delinsNG_007485.1(NM_058195.3):c.200",
+        "NG_012337.1:g.136delinsNG_007485.1(NM_000077.4):c.200",
+    ]
+
+
+def test_gene_selector_options_partial_on_reference(monkeypatch):
+    # A transcript partial on the reference is also suggested on its best non-partial reference.
+    monkeypatch.setattr(
+        "mutalyzer.description.is_partial_selector", lambda f: f["id"] == "NM_000077.4"
+    )
+    non_partial = {"id": "NW_000001.1", "assemblies": ["GRCh38"]}
+    monkeypatch.setattr(
+        "mutalyzer.reference.get_transcript_references", lambda t: [non_partial]
+    )
+    monkeypatch.setattr(
+        "mutalyzer.description.get_gene_references",
+        lambda gene: (
+            [
+                {
+                    "id": "NG_007485.1",
+                    "assemblies": ["GRCh38"],
+                    "transcripts": [
+                        {"id": "NM_058195.3", "last_annotation_release": {"GRCh38": "1"}}
+                    ],
+                }
+            ]
+            if gene == "CDKN2A"
+            else []
+        ),
+    )
+    monkeypatch.setattr(
+        "mutalyzer.reference.get_annotation_releases",
+        lambda r_id, assemblies, last_release=None: {
+            a: "old" if last_release else "new" for a in assemblies
+        },
+    )
+    monkeypatch.setattr(
+        "mutalyzer.reference.get_annotation_assemblies",
+        lambda r_id, assemblies, last_release=None: {a: f"{a}.p1" for a in assemblies},
+    )
+    options = normalize("NG_007485.1(CDKN2A):n.204_205insATC")["errors"][0]["options"]
+    older = [o for o in options if o["transcript_id"] == "NM_058195.3"]
+    assert older[0]["last_annotation_release"] == {"GRCh38": "1"}
+    assert older[0]["annotation_releases"] == {"GRCh38": "old"}
+    assert older[0]["annotation_assemblies"] == {"GRCh38": "GRCh38.p1"}
+    assert older[0]["assemblies"] == ["GRCh38"]
+    partial = [o for o in options if o.get("partial")]
+    assert [o["transcript_id"] for o in partial] == ["NM_000077.4"]
+    assert partial[0]["description"].startswith("NG_007485.1(NM_000077.4)")
+    assert partial[0]["non_partial_description"].startswith("NW_000001.1(NM_000077.4)")
+    assert partial[0]["non_partial_reference"] == {
+        **non_partial,
+        "annotation_releases": {"GRCh38": "new"},
+        "annotation_assemblies": {"GRCh38": "GRCh38.p1"},
+    }
+
+
+def test_gene_selector_options_hgnc(monkeypatch):
+    # By the HGNC id of CDKN2A, as by its name: the gene references are by name.
+    monkeypatch.setattr(
+        "mutalyzer.description.get_gene_references",
+        lambda gene: (
+            [
+                {
+                    "id": "NG_007485.1",
+                    "assemblies": ["GRCh38"],
+                    "transcripts": [
+                        {"id": "NM_058195.3", "last_annotation_release": {"GRCh38": "1"}}
+                    ],
+                }
+            ]
+            if gene == "CDKN2A"
+            else []
+        ),
+    )
+    by_name = normalize("NG_007485.1(CDKN2A):c.100del")["errors"][0]
+    by_hgnc = normalize("NG_007485.1(1787):c.100del")["errors"][0]
+    assert by_hgnc["options"] == by_name["options"]
+    assert by_hgnc["options"][0]["last_annotation_release"] == {"GRCh38": "1"}
+
+
+def test_gene_selector_options_partial_on_inserted_reference(monkeypatch):
+    # Also for a selector of an inserted part, replacing only its reference.
+    monkeypatch.setattr(
+        "mutalyzer.description.is_partial_selector", lambda f: f["id"] == "NM_000077.4"
+    )
+    non_partial = {"id": "NW_000001.1", "assemblies": ["GRCh38"]}
+    monkeypatch.setattr(
+        "mutalyzer.reference.get_transcript_references", lambda t: [non_partial]
+    )
+    options = normalize("NG_012337.1:g.136delinsNG_007485.1(CDKN2A):c.200")["errors"][0][
+        "options"
+    ]
+    partial = [o for o in options if o.get("partial")]
+    assert [(o["transcript_id"], o["reference_id"]) for o in partial] == [
+        ("NM_000077.4", "NG_007485.1")
+    ]
+    assert (
+        partial[0]["non_partial_description"]
+        == "NG_012337.1:g.136delinsNW_000001.1(NM_000077.4):c.200"
+    )
 
 
 def test_assembly_selector_partial_on_chromosome(monkeypatch):

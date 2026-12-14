@@ -1,6 +1,6 @@
 import pytest
 
-from mutalyzer.description import Description
+from mutalyzer.description import Description, _select_by_coordinate_system
 from mutalyzer.errors import partial_selector
 from mutalyzer.infos import mrna_genomic_difference, partial_equivalent
 from mutalyzer.normalizer import normalize
@@ -270,3 +270,55 @@ def test_check_selector_models_sequence_mismatch(monkeypatch):
     d.pre_conversion_checks()
     assert d.errors == []
     assert d.infos == [mrna_genomic_difference("NM_PLUS", "TEST_REF", "1 substitution", references)]
+
+
+@pytest.mark.parametrize(
+    "coordinate_system, transcript_c_s, systems, note",
+    [
+        ("c", ["c", "n"], ["c", False], None),
+        ("n", ["c", "n"], [False, "n"], None),
+        ("r", ["c", "n"], ["r", "r"], None),
+        ("p", ["c", "n"], ["p", False], None),
+        (None, ["c", "n"], ["c", "n"], None),
+        # A CDS (p) or an exon ("") is not suggested.
+        ("c", ["c", "p", ""], ["c", False, False], None),
+        # Unknown, e.g., with an older index: as given.
+        ("g", [None], ["g"], None),
+        (
+            "g",
+            ["c", "n"],
+            ["c", "n"],
+            "`G` is a gene name. Its transcripts cannot be described using the `g.`",
+        ),
+        (
+            "m",
+            ["c"],
+            ["c"],
+            "`G` is a gene name. Its transcripts cannot be described using the `m.`",
+        ),
+        (
+            "c",
+            ["n"],
+            ["n"],
+            "`G` has no coding transcripts, so the options use `n.` instead of `c.`",
+        ),
+        (
+            "n",
+            ["c", "p"],
+            ["c", False],
+            "`G` has no non-coding transcripts, so the options use `c.`",
+        ),
+        (
+            "p",
+            ["n"],
+            [],
+            "`G` has no coding transcripts, so there is no protein to describe.",
+        ),
+    ],
+)
+def test_select_by_coordinate_system(coordinate_system, transcript_c_s, systems, note):
+    output = _select_by_coordinate_system(
+        "G", coordinate_system, list(enumerate(transcript_c_s))
+    )
+    assert output[0] == [(i, c_s) for i, c_s in enumerate(systems) if c_s is not False]
+    assert output[1] is None if note is None else output[1].startswith(note)

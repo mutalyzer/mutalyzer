@@ -696,7 +696,7 @@ def get_only_selector_id(model, coordinate_system):
     return selectors[0]["id"] if len(selectors) == 1 else None
 
 
-def _gene_selector_ids(gene):
+def get_gene_selector_ids(gene):
     """
     Selector IDs a gene resolves to by name/HGNC lookup: its own id for a
     flat coding gene (mitochondrial DNA, bacteria), else its mRNA/ncRNA/CDS.
@@ -723,25 +723,16 @@ def get_gene_selectors(gene_name, model):
     """
     for gene in yield_gene_models(model):
         if gene.get("id") == gene_name:
-            return _gene_selector_ids(gene)
+            return get_gene_selector_ids(gene)
     return []
 
 
-def get_gene_selectors_hgnc(hgnc_id, model):
-    """
-    Get all selector IDs for a gene identified by HGNC ID.
-
-    Args:
-        hgnc_id: HGNC identifier (e.g., '10683').
-        model: Reference model.
-
-    Returns:
-        List of selector IDs, empty list if gene not found.
-    """
+def get_gene_by_hgnc(hgnc_id, model):
+    """The gene feature with this HGNC id (e.g., CDKN2A for 1787), None if not found."""
     for gene in yield_gene_models(model):
         if gene.get("qualifiers", {}).get("HGNC") == hgnc_id:
-            return _gene_selector_ids(gene)
-    return []
+            return gene
+    return None
 
 
 def coordinate_system_from_mol_type(mol_type):
