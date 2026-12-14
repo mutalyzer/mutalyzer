@@ -18,6 +18,7 @@ from mutalyzer_retriever.reference import (
     get_annotation_age,
     get_assembly_chromosome_accession,
     get_assembly_id,
+    get_assembly_order,
     get_reference_mol_type,
     resolve_reference_id,
 )
@@ -228,6 +229,34 @@ def _assembly_group(reference, entry):
     return None
 
 
+def _get_selector_assemblies(selector_id):
+    """
+    The assemblies where a transcript or a gene is annotated, oldest last, as in the
+    references indices: not those where only its sequence is (e.g., {"GRCh37": None}).
+    """
+    references = get_transcript_references(selector_id)
+    if references:
+        # A transcript: its last annotation releases per reference.
+        annotated = [
+            (reference["assemblies"], reference.get("last_annotation_release") or {})
+            for reference in references
+        ]
+    else:
+        # A gene: those of its transcripts, one of them annotated is enough.
+        annotated = [
+            (reference["assemblies"], transcript.get("last_annotation_release") or {})
+            for reference in get_gene_references(selector_id)
+            for transcript in reference["transcripts"]
+        ]
+    assemblies = set()
+    for reference_assemblies, last_release in annotated:
+        for assembly in reference_assemblies:
+            # Absent: still annotated; None: never annotated there.
+            if assembly not in last_release or last_release[assembly] is not None:
+                assemblies.add(assembly)
+    return sorted(assemblies, key=get_assembly_order)
+
+
 class Description:
     def __init__(
         self,
@@ -262,6 +291,8 @@ class Description:
         self.rna = None
 
         self.references = {}
+        # The paths of the assembly names reported by assembly_checks (no reference).
+        self.not_in_assembly_paths = set()
 
         self.equivalent = {}
         self.back_translated_descriptions = []
@@ -371,6 +402,10 @@ class Description:
         """
         Process a single reference: normalize if needed, then retrieve.
         """
+        # Reported by assembly_checks (e.g., GRCh37(NM_000015.2)): not retrieved.
+        if path in self.not_in_assembly_paths:
+            return
+
         # Skip main reference if we already have it (only_variants with sequence)
         if self.only_variants and self.sequence and self._is_main_reference_path(path):
             return
@@ -1873,6 +1908,14 @@ class Description:
                             self.add_info(
                                 infos.partial_on_chromosome(s_id, partial[0], chromosome_id)
                             )
+                else:
+                    # Instead of retrieving the assembly name (see _process_reference).
+                    assemblies = _get_selector_assemblies(s_id) if s_id else []
+                    # Annotated there after all (e.g., the chromosome lookup failed).
+                    if a_id in {get_assembly_id(assembly) for assembly in assemblies}:
+                        assemblies = []
+                    self._add_error(errors.not_in_assembly(r_id, s_id, assemblies, path))
+                    self.not_in_assembly_paths.add(path)
 
     def to_internal_indexing_model(self):
         self._construct_internal_coordinate_model()

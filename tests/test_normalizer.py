@@ -541,6 +541,82 @@ def test_gene_selector_options_partial_on_inserted_reference(monkeypatch):
     )
 
 
+@pytest.mark.parametrize(
+    "description, details",
+    [
+        (
+            "GRCh37(NM_000015.2):c.10del",
+            "`NM_000015.2` is not annotated in GRCh37."
+            " It is annotated in T2T-CHM13v2 and GRCh38.",
+        ),
+        (
+            "GRCh37(NM_999999.1):c.10del",
+            "No reference could be found for `NM_999999.1` in GRCh37.",
+        ),
+        # On a sequence of both assemblies, only annotated in GRCh37: not GRCh38.
+        (
+            "T2T(NM_000016.1):c.10del",
+            "`NM_000016.1` is not annotated in T2T. It is annotated in GRCh37.",
+        ),
+        # Annotated in the assembly named (by an alias), but not found: no claim.
+        (
+            "hg38(NM_000015.2):c.10del",
+            "No reference could be found for `NM_000015.2` in hg38.",
+        ),
+        # The same for a gene, by its transcripts.
+        (
+            "T2T(GENEA):c.10del",
+            "`GENEA` is not annotated in T2T. It is annotated in GRCh37.",
+        ),
+        (
+            "GRCh38:g.100del",
+            "`GRCh38` is an assembly, which needs a chromosome or a transcript to choose a"
+            " reference sequence from it, e.g., `GRCh38(chr11)` or `GRCh38(NM_003002.4)`.",
+        ),
+    ],
+)
+def test_assembly_without_reference(monkeypatch, description, details):
+    # Instead of "`GRCh37` could not be retrieved".
+    monkeypatch.setattr(
+        "mutalyzer.description.get_chromosome_from_selector", lambda a_id, s_id: None
+    )
+    references = {
+        "NM_000015.2": [
+            {"id": "NC_060932.1", "assemblies": ["T2T-CHM13v2"]},
+            {"id": "NC_000008.11", "assemblies": ["GRCh38"]},
+        ],
+        "NM_000016.1": [
+            {
+                "id": "NW_1.1",
+                "assemblies": ["GRCh37", "GRCh38"],
+                "last_annotation_release": {"GRCh38": None},
+            }
+        ],
+    }
+    monkeypatch.setattr(
+        "mutalyzer.description.get_transcript_references",
+        lambda transcript_id: references.get(transcript_id, []),
+    )
+    genes = {
+        "GENEA": [
+            {
+                "id": "NW_1.1",
+                "assemblies": ["GRCh37", "GRCh38"],
+                "transcripts": [
+                    {"id": "NM_000016.1", "last_annotation_release": {"GRCh38": None}}
+                ],
+            }
+        ]
+    }
+    monkeypatch.setattr(
+        "mutalyzer.description.get_gene_references", lambda gene: genes.get(gene, [])
+    )
+    errors = normalize(description)["errors"]
+    assert [(error["code"], error["details"]) for error in errors] == [
+        ("ENOTINASSEMBLY", details)
+    ]
+
+
 def test_assembly_selector_partial_on_chromosome(monkeypatch):
     # Not the chromosome, since the transcript is partial there (e.g., a fix patch instead).
     monkeypatch.setattr(

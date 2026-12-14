@@ -54,6 +54,17 @@ def test_error_no_from_selector():
     assert p_c["errors"][0]["code"] == "ENOSELECTORFOUND"
 
 
+def test_error_assembly_reference():
+    # The position converter does not resolve assemblies: not retrieved (was a KeyError).
+    p_c = position_convert(
+        reference_id="GRCh38",
+        from_selector_id="chr11",
+        position="100",
+        to_coordinate_system="g",
+    )
+    assert get_codes(p_c["errors"]) == {"ERETR"}
+
+
 def test_error_position_invalid():
     p_c = position_convert(
         reference_id="NM_003002.4",

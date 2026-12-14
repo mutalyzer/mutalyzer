@@ -114,6 +114,37 @@ def reference_not_retrieved(reference_id, path):
     }
 
 
+def not_in_assembly(assembly_id, selector_id, assemblies, path):
+    # GRCh37(NM_000015.2):c.10del: only annotated in GRCh38 and T2T-CHM13v2
+    if selector_id and assemblies:
+        if len(assemblies) == 1:
+            others = assemblies[0]
+        else:
+            others = f"{', '.join(assemblies[:-1])} and {assemblies[-1]}"
+        details = (
+            f"`{selector_id}` is not annotated in {assembly_id}."
+            f" It is annotated in {others}."
+        )
+    elif selector_id:
+        # Not in the references indices (e.g., unknown or without them): no claim.
+        details = f"No reference could be found for `{selector_id}` in {assembly_id}."
+    else:
+        # GRCh38:g.100del
+        details = (
+            f"`{assembly_id}` is an assembly, which needs a chromosome or a transcript to"
+            f" choose a reference sequence from it, e.g., `{assembly_id}(chr11)` or"
+            f" `{assembly_id}(NM_003002.4)`."
+        )
+    return {
+        "code": "ENOTINASSEMBLY",
+        "details": details,
+        "assembly_id": assembly_id,
+        "selector_id": selector_id,
+        "assemblies": assemblies,
+        "paths": [path],
+    }
+
+
 def reference_not_parsed(reference_id, path):
     # NC_037304.1:g.100del
     return {
