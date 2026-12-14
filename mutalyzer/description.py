@@ -20,6 +20,7 @@ from mutalyzer_retriever.reference import (
     get_assembly_id,
     get_assembly_order,
     get_reference_mol_type,
+    get_transcript_annotation,
     resolve_reference_id,
 )
 from mutalyzer_retriever.related import get_cds_to_mrna
@@ -1223,27 +1224,28 @@ class Description:
             if not equivalent.get(c_s):
                 equivalent[c_s] = []
 
-            if converted_model["coordinate_system"] == "c":
-
+            # Of the copy the conversion used (see above).
+            qualifiers = used.get("qualifiers") or {}
+            e_d = {
+                "description": model_to_string(converted_model)
+                if as_description
+                else converted_model
+            }
+            if c_s == "c":
                 if as_description:
-                    e_d = {
-                        "description": model_to_string(converted_model),
-                        "reference": {"selector": {"id": selector["id"]}},
-                    }
-                else:
-                    e_d = {"description": converted_model}
-                mane_tag = get_mane_tag_value((selector.get("qualifiers") or {}).get("tag"))
+                    e_d["reference"] = {"selector": {"id": selector["id"]}}
+                mane_tag = get_mane_tag_value(qualifiers.get("tag"))
                 if mane_tag:
                     e_d["tag"] = {"id": selector["id"], "details": mane_tag}
-
-                equivalent[c_s].append(e_d)
-            else:
-                if as_description:
-                    equivalent[c_s].append(
-                        {"description": model_to_string(converted_model)}
+            if as_description:
+                # Its NCBI annotation releases on an assembly sequence (e.g., NM_003002.3
+                # only until 2018).
+                e_d.update(
+                    get_transcript_annotation(
+                        get_reference_id(self.corrected_model), qualifiers
                     )
-                else:
-                    equivalent[c_s].append({"description": converted_model})
+                )
+            equivalent[c_s].append(e_d)
 
         if equivalent:
             self.equivalent.update(equivalent)

@@ -169,6 +169,27 @@ def test_equivalent_partial_copy_used(first_partial, second_partial, equivalent,
     assert [i["code"] for i in d.infos] == infos
 
 
+def test_equivalent_annotation_copy_used(monkeypatch):
+    # The annotation of the copy the conversion uses (A), not of the overlapping one (B).
+    reference, location = _shared_selector_reference(False, False)
+    genes = reference["annotations"]["features"]
+    for gene, copy in zip(genes, ("A", "B")):
+        gene["features"][0]["qualifiers"] = {"copy": copy}
+    monkeypatch.setattr(
+        "mutalyzer.description.get_transcript_annotation",
+        lambda reference_id, qualifiers: {"annotation_of": qualifiers.get("copy")},
+    )
+    d = Description("REF:g.211del")
+    d.references = {"REF": reference, "reference": reference}
+    d.construct_equivalent(other={
+        "reference": {"id": "REF"}, "coordinate_system": "i",
+        "variants": [{"type": "deletion", "source": "reference", "location": location}],
+    })
+    assert d.equivalent == {
+        "n": [{"description": "REF(NR_SHARED):n.50+161del", "annotation_of": "A"}]
+    }
+
+
 @pytest.mark.parametrize(
     "description, options",
     [
@@ -191,6 +212,25 @@ def test_partial_selector_options_main_reference_only(monkeypatch, description, 
     errors = normalize(description)["errors"]
     assert [e["code"] for e in errors] == ["EPARTIALSELECTOR"]
     assert errors[0].get("options") == options
+
+
+def test_equivalent_annotation_releases(monkeypatch):
+    # The NCBI annotation of each transcript on the reference, on c. and n. descriptions.
+    annotation = {
+        "assemblies": ["GRCh38"],
+        "annotation_releases": {"GRCh38": "RS_2026_11"},
+    }
+    monkeypatch.setattr(
+        "mutalyzer.description.get_transcript_annotation",
+        lambda reference_id, qualifiers: (
+            annotation if reference_id == "TEST_REF" else {}
+        ),
+    )
+    equivalent = normalize("TEST_REF:g.150del")["equivalent_descriptions"]
+    assert set(equivalent) == {"c", "n"}
+    for entries in equivalent.values():
+        for entry in entries:
+            assert {key: entry[key] for key in annotation} == annotation
 
 
 def test_equivalent_skips_mrna_without_cds():
