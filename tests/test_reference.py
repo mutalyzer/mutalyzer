@@ -627,3 +627,126 @@ def test_index_selector_features_first_of_repeated_id():
     assert set(index) == {"NM_1"}
     assert index["NM_1"] == get_selector_feature_model(annotations, "NM_1")
     assert index["NM_1"][1] == [0, 0]
+
+
+@pytest.fixture
+def selector_tree():
+    # The root is excluded, even when it could itself be a selector. A non-selector
+    # with a matching id must not hide a later selector or its descendants.
+    return {
+        "id": "ROOT", "type": "mRNA", "features": [
+            {"id": "NM_1", "type": "exon"},
+            {"type": "gene", "features": []},
+            {"id": "GENE", "type": "gene", "features": [
+                {"id": "NM_1", "type": "mRNA", "features": [
+                    {"type": "exon"},
+                    {"id": "NP_1", "type": "CDS"},
+                    {"id": "NP_1", "type": "CDS"},
+                ]},
+                {"id": "NR_1", "type": "ncRNA", "features": []},
+            ]},
+            {"id": "FLAT", "type": "gene", "features": [
+                {"type": "exon"},
+                {"id": "NP_FLAT", "type": "CDS"},
+            ]},
+            {"features": [
+                {},
+                {"id": "NM_1", "type": "mRNA", "features": [
+                    {"id": "NP_2", "type": "CDS"},
+                ]},
+            ]},
+        ],
+    }
+
+
+SELECTOR_PATHS = {
+    "NM_1": [2, 0],
+    "NP_1": [2, 0, 1],
+    "NR_1": [2, 1],
+    "FLAT": [3],
+    "NP_FLAT": [3, 1],
+    "NP_2": [4, 1, 0],
+}
+
+
+@pytest.mark.parametrize("prefix", [None, [], [7, 3]])
+@pytest.mark.parametrize("selector_id, expected_path", SELECTOR_PATHS.items())
+def test_selector_lookup_paths(selector_tree, selector_id, expected_path, prefix):
+    original_prefix = None if prefix is None else list(prefix)
+    expected_feature = selector_tree
+    for i in expected_path:
+        expected_feature = expected_feature["features"][i]
+    feature, path = get_selector_feature_model(selector_tree, selector_id, prefix)
+    assert feature is expected_feature
+    assert path == (prefix or []) + expected_path
+    assert prefix == original_prefix
+
+
+@pytest.mark.parametrize("selector_id", ["ROOT", "GENE", "missing", "", None])
+def test_selector_lookup_missing(selector_tree, selector_id):
+    assert get_selector_feature_model(selector_tree, selector_id) == (None, None)
+
+
+def test_selector_index_paths(selector_tree):
+    index = index_selector_features(selector_tree)
+    assert {key: value[1] for key, value in index.items()} == SELECTOR_PATHS
+    for selector_id, (feature, path) in index.items():
+        found, found_path = get_selector_feature_model(selector_tree, selector_id)
+        assert feature is found
+        assert path == found_path
+
+
+@pytest.mark.parametrize(
+    "selector_ids",
+    [
+        set(),
+        {"NM_1"},
+        {"NP_1", "NR_1", "FLAT"},
+        {"NM_1", "NP_2"},  # Still descend into a duplicate after finding its id.
+        {"ROOT", "GENE", "missing", "", None},
+        {"NM_1", "missing"},
+        set(SELECTOR_PATHS),
+    ],
+)
+def test_selector_index_subset(selector_tree, selector_ids):
+    original_ids = set(selector_ids)
+    index = index_selector_features(selector_tree, selector_ids)
+    expected_ids = SELECTOR_PATHS.keys() & selector_ids
+    assert set(index) == expected_ids
+    for selector_id in expected_ids:
+        feature, path = get_selector_feature_model(selector_tree, selector_id)
+        assert index[selector_id][0] is feature
+        assert index[selector_id][1] == path
+    assert selector_ids == original_ids
+
+
+def test_selector_index_subset_stops_when_complete():
+    class UnvisitedFeature(dict):
+        def get(self, *args):
+            pytest.fail("Indexing should stop once all requested selectors are found")
+
+    selector = {"id": "NM_1", "type": "mRNA", "features": [UnvisitedFeature()]}
+    annotations = {"features": [selector, UnvisitedFeature()]}
+    index = index_selector_features(annotations, ["NM_1", "NM_1"])
+    assert index["NM_1"][0] is selector
+    assert index["NM_1"][1] == [0]
+    assert index_selector_features(UnvisitedFeature(), []) == {}
+
+
+@pytest.mark.parametrize("annotations", [{}, {"features": []}])
+def test_selector_lookup_empty(annotations):
+    assert get_selector_feature_model(annotations, "missing") == (None, None)
+    assert index_selector_features(annotations) == {}
+
+
+def test_selector_lookup_deep_tree():
+    selector = {"id": "NM_1", "type": "mRNA"}
+    annotations = selector
+    for _ in range(1500):
+        annotations = {"features": [annotations]}
+    feature, path = get_selector_feature_model(annotations, "NM_1")
+    assert feature is selector
+    assert path == [0] * 1500
+    index = index_selector_features(annotations)
+    assert index["NM_1"][0] is selector
+    assert index["NM_1"][1] == path

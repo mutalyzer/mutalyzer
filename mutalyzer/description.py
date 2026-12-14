@@ -898,13 +898,18 @@ class Description:
 
         l_min, l_max = overlap_min_max(self.references["reference"], l_min, l_max)
         annotations = self.references["reference"]["annotations"]
-        # Index the selectors once instead of searching the model per selector; only when
-        # to_hgvs_locations looks them up in this same reference model.
+        overlapping = list(yield_overlap_ids(self.references["reference"], l_min, l_max))
+        current_selector_id = self.get_selector_id()
+        # Index only the overlapping selectors, preserving the first match in the full
+        # model; only when to_hgvs_locations looks them up in this same reference model.
         selectors = {}
         if self.references.get(get_reference_id(from_model)) is self.references["reference"]:
-            selectors = index_selector_features(annotations)
-        for selector in yield_overlap_ids(self.references["reference"], l_min, l_max):
-            if selector["id"] != self.get_selector_id():
+            selectors = index_selector_features(
+                annotations,
+                {s["id"] for s in overlapping if s["id"] != current_selector_id},
+            )
+        for selector in overlapping:
+            if selector["id"] != current_selector_id:
                 found = selectors.get(selector["id"])
                 if found:
                     selector_c_s = coordinate_system_from_selector(found[0])

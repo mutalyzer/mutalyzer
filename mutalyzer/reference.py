@@ -240,44 +240,72 @@ def get_selector_feature_model(feature_model, feature_id, path=None):
     Returns: (sub_feature, path) tuple or (None, None)
     where path is a list of indices like [0, 2, 1] to navigate features.
     """
-    if path is None:
-        path = []
-
-    for i, child in enumerate(feature_model.get("features", [])):
-        if (
+    # Keep one iterator per ancestor; allocate a path only for the matching feature.
+    stack = [enumerate(feature_model.get("features", []))]
+    indices = []
+    while stack:
+        for i, child in stack[-1]:
+            if (
                 child.get("id")
                 and child["id"] == feature_id
                 and (
                     child.get("type") in SELECTOR_FEATURE_TYPES
                     or _is_flat_coding_gene(child)
                 )
-        ):
-            return child, path + [i]
-
-        result, result_path = get_selector_feature_model(child, feature_id, path + [i])
-        if result:
-            return result, result_path
+            ):
+                return child, (path or []) + indices + [i]
+            children = child.get("features")
+            if children:
+                stack.append(enumerate(children))
+                indices.append(i)
+                break
+        else:
+            stack.pop()
+            if indices:
+                indices.pop()
 
     return None, None
 
 
-def index_selector_features(feature_model):
+def index_selector_features(feature_model, selector_ids=None):
     """
     Map each selector id to the (sub_feature, path) that get_selector_feature_model
     returns for it: the first match, in the same order, found in one pass.
+
+    If selector_ids is provided, only index those ids and stop once all are found.
+    An empty collection needs no traversal; None indexes every selector.
     """
     index = {}
-
-    def walk(model, path):
-        for i, child in enumerate(model.get("features", [])):
-            if child.get("id") and (
-                child.get("type") in SELECTOR_FEATURE_TYPES or _is_flat_coding_gene(child)
-            ):
-                index.setdefault(child["id"], (child, path + [i]))
-            walk(child, path + [i])
-
-    walk(feature_model, [])
+    remaining = None if selector_ids is None else set(selector_ids)
+    if remaining is not None and not remaining:
+        return index
+    stack = [enumerate(feature_model.get("features", []))]
+    path = []
+    while stack:
+        for i, child in stack[-1]:
+            if remaining is None or child.get("id") in remaining:
+                feature_type = child.get("type")
+                if feature_type in SELECTOR_FEATURE_TYPES or (
+                    feature_type == "gene" and _is_flat_coding_gene(child)
+                ):
+                    feature_id = child.get("id")
+                    if feature_id and feature_id not in index:
+                        index[feature_id] = child, path + [i]
+                        if remaining is not None:
+                            remaining.remove(feature_id)
+                            if not remaining:
+                                return index
+            children = child.get("features")
+            if children:
+                stack.append(enumerate(children))
+                path.append(i)
+                break
+        else:
+            stack.pop()
+            if path:
+                path.pop()
     return index
+
 
 def get_value_by_path(annotations, path):
     """
