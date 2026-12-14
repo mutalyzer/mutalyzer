@@ -13,6 +13,7 @@ from mutalyzer_hgvs_parser.exceptions import (
 )
 from mutalyzer_mutator import mutate
 from mutalyzer_retriever.reference import (
+    ASSEMBLIES,
     get_assembly_chromosome_accession,
     get_assembly_id,
     get_chromosome_assembly,
@@ -26,6 +27,7 @@ from mutalyzer_retriever.retriever import (
     get_chromosome_from_selector,
     get_gene_suggestions,
     get_overlap_models,
+    get_transcript_references,
 )
 
 from . import errors, infos
@@ -87,12 +89,14 @@ from .reference import (
     get_gene_selectors_hgnc,
     get_internal_selector_model,
     get_mane_tag_value,
+    get_non_partial_references,
     get_only_selector_id,
     get_protein_selector_model,
     get_reference_id_from_model,
     get_selectors_ids,
     get_sequence_length,
     index_selector_features,
+    is_partial_selector,
     is_selector_in_reference,
     overlap_min_max,
     retrieve_reference,
@@ -646,6 +650,45 @@ class Description:
                 self._add_error(errors.cds_slices(selector_id, selector_model.get("exception")))
             if selector_model.get("whole_exon_transcript"):
                 self.add_info(infos.whole_transcript_exon(reference_id, selector_id, path))
+            # On its own record (e.g., NR_114042.1, a partial sequence) it is all there is.
+            if selector_id != reference_id and (
+                selector_model.get("partial") or selector_model.get("cds_partial")
+            ):
+                # By the transcript (e.g., for NP_060665.3, NM_018195.3), as in the index.
+                transcript_id = selector_model.get("mrna_id") or selector_id
+                references = get_non_partial_references(transcript_id, reference_id)
+                self._add_error(
+                    errors.partial_selector(
+                        reference_id,
+                        selector_id,
+                        references,
+                        self._descriptions_on(path, references),
+                        path,
+                    )
+                )
+            elif selector_model.get("sequence_mismatch"):
+                self.add_info(
+                    infos.mrna_genomic_difference(
+                        selector_id,
+                        reference_id,
+                        selector_model.get("sequence_mismatch_details"),
+                        get_non_partial_references(
+                            selector_model.get("mrna_id") or selector_id, reference_id
+                        ),
+                    )
+                )
+
+    def _descriptions_on(self, path, references):
+        """The corrected description on each of the references, if the selector at `path` is the main one."""
+        if path != ("reference", "selector", "id"):
+            return []
+        # A copy of the levels changed, so the corrected model stays as it is.
+        model = {**self.corrected_model, "reference": dict(self.corrected_model["reference"])}
+        descriptions = []
+        for other in references:
+            model["reference"]["id"] = other["id"]
+            descriptions.append(model_to_string(model))
+        return descriptions
 
     @check_errors
     def _correct_variants_type(self):
@@ -898,70 +941,84 @@ class Description:
 
         l_min, l_max = overlap_min_max(self.references["reference"], l_min, l_max)
         annotations = self.references["reference"]["annotations"]
-        overlapping = list(yield_overlap_ids(self.references["reference"], l_min, l_max))
         current_selector_id = self.get_selector_id()
+        # The other overlapping selectors.
+        overlapping = [
+            s
+            for s in yield_overlap_ids(self.references["reference"], l_min, l_max)
+            if s["id"] != current_selector_id
+        ]
         # Index only the overlapping selectors, preserving the first match in the full
         # model; only when to_hgvs_locations looks them up in this same reference model.
         selectors = {}
         if self.references.get(get_reference_id(from_model)) is self.references["reference"]:
-            selectors = index_selector_features(
-                annotations,
-                {s["id"] for s in overlapping if s["id"] != current_selector_id},
-            )
+            selectors = index_selector_features(annotations, {s["id"] for s in overlapping})
         for selector in overlapping:
-            if selector["id"] != current_selector_id:
-                found = selectors.get(selector["id"])
+            found = selectors.get(selector["id"])
+            # The copy the conversion uses, which may not be the overlapping one.
+            used = found[0] if found else selector
+            if is_partial_selector(used):
+                self.add_info(
+                    infos.partial_equivalent(
+                        selector["id"],
+                        get_reference_id(self.corrected_model),
+                        get_non_partial_references(
+                            selector["id"], get_reference_id(self.corrected_model)
+                        ),
+                    )
+                )
+                continue
+            if found:
+                selector_c_s = coordinate_system_from_selector(found[0])
+            else:
+                selector_c_s = get_coordinate_system_from_selector_id(
+                    self.references["reference"], selector["id"]
+                )
+            # equivalent_descriptions is for DNA only (g/m/c/n).
+            # skip a p. selector reached via a bare gene -> CDS (for MT dna)
+            if selector_c_s == "p":
+                continue
+            try:
+                selector_model = None
                 if found:
-                    selector_c_s = coordinate_system_from_selector(found[0])
-                else:
-                    selector_c_s = get_coordinate_system_from_selector_id(
-                        self.references["reference"], selector["id"]
+                    selector_model = get_internal_selector_model(
+                        annotations, selector["id"], True, found
                     )
-                # equivalent_descriptions is for DNA only (g/m/c/n).
-                # skip a p. selector reached via a bare gene -> CDS (for MT dna)
-                if selector_c_s == "p":
-                    continue
-                try:
-                    selector_model = None
-                    if found:
-                        selector_model = get_internal_selector_model(
-                            annotations, selector["id"], True, found
-                        )
-                    converted_model = to_hgvs_locations(
-                        model=from_model,
-                        references=self.references,
-                        to_coordinate_system=selector_c_s if found else None,
-                        to_selector_id=selector["id"],
-                        degenerate=True,
-                        selector_model=selector_model,
-                    )
-                except TypeError:
-                    continue
-                c_s = converted_model["coordinate_system"]
-                if not equivalent.get(c_s):
-                    equivalent[c_s] = []
+                converted_model = to_hgvs_locations(
+                    model=from_model,
+                    references=self.references,
+                    to_coordinate_system=selector_c_s if found else None,
+                    to_selector_id=selector["id"],
+                    degenerate=True,
+                    selector_model=selector_model,
+                )
+            except TypeError:
+                continue
+            c_s = converted_model["coordinate_system"]
+            if not equivalent.get(c_s):
+                equivalent[c_s] = []
 
-                if converted_model["coordinate_system"] == "c":
+            if converted_model["coordinate_system"] == "c":
 
-                    if as_description:
-                        e_d = {
-                            "description": model_to_string(converted_model),
-                            "reference": {"selector": {"id": selector["id"]}},
-                        }
-                    else:
-                        e_d = {"description": converted_model}
-                    mane_tag = get_mane_tag_value((selector.get("qualifiers") or {}).get("tag"))
-                    if mane_tag:
-                        e_d["tag"] = {"id": selector["id"], "details": mane_tag}
-
-                    equivalent[c_s].append(e_d)
+                if as_description:
+                    e_d = {
+                        "description": model_to_string(converted_model),
+                        "reference": {"selector": {"id": selector["id"]}},
+                    }
                 else:
-                    if as_description:
-                        equivalent[c_s].append(
-                            {"description": model_to_string(converted_model)}
-                        )
-                    else:
-                        equivalent[c_s].append({"description": converted_model})
+                    e_d = {"description": converted_model}
+                mane_tag = get_mane_tag_value((selector.get("qualifiers") or {}).get("tag"))
+                if mane_tag:
+                    e_d["tag"] = {"id": selector["id"], "details": mane_tag}
+
+                equivalent[c_s].append(e_d)
+            else:
+                if as_description:
+                    equivalent[c_s].append(
+                        {"description": model_to_string(converted_model)}
+                    )
+                else:
+                    equivalent[c_s].append({"description": converted_model})
 
         if equivalent:
             self.equivalent.update(equivalent)
@@ -1616,6 +1673,16 @@ class Description:
                     self.add_info(
                         infos.assembly_chromosome_to_id(r_id, s_id, chromosome_id)
                     )
+                    if chromosome_id not in ASSEMBLIES[a_id].values():
+                        # E.g., a patch, if the transcript is partial on the chromosome.
+                        partial = [
+                            r["id"] for r in get_transcript_references(s_id)
+                            if r.get("partial") and r["id"] in ASSEMBLIES[a_id].values()
+                        ]
+                        if partial:
+                            self.add_info(
+                                infos.partial_on_chromosome(s_id, partial[0], chromosome_id)
+                            )
 
     def to_internal_indexing_model(self):
         self._construct_internal_coordinate_model()

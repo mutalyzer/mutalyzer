@@ -3,13 +3,20 @@ import copy
 import re
 
 from mutalyzer_mutator.util import reverse_complement
-from mutalyzer_retriever.reference import get_reference_mol_type
+from mutalyzer_retriever.reference import (
+    get_annotation_assemblies,
+    get_annotation_releases,
+    get_assembly_id,
+    get_reference_mol_type,
+    select_transcript_references,
+)
 from mutalyzer_retriever.retriever import (
     NoReferenceError,
     NoReferenceRetrieved,
     ReferenceParseError,
     extract_feature_model,
     get_reference_model,
+    get_transcript_references,
 )
 
 from .util import get_end, get_start, get_submodel_by_path
@@ -376,6 +383,20 @@ def _set_translation_qualifiers(output, cds_feature):
         output["translation_table"] = qualifiers["translation_table"]
 
 
+def _set_annotation_qualifiers(output, transcript, cds_feature):
+    """
+    How the transcript is annotated on its reference, as the retriever gives it (NCBI): if it
+    is partial (not completely on it), for the CDS too, and the differences.
+    """
+    qualifiers = (transcript or {}).get("qualifiers") or {}
+    for key in ("partial", "sequence_mismatch", "sequence_mismatch_details"):
+        if qualifiers.get(key):
+            output[key] = qualifiers[key]
+    cds_partial = ((cds_feature or {}).get("qualifiers") or {}).get("partial")
+    if cds_partial:
+        output["cds_partial"] = cds_partial
+
+
 def get_internal_selector_model(annotations, selector_id, fix_exon=False, found=None):
     """
     Extract and flatten the selector model.
@@ -434,6 +455,7 @@ def get_internal_selector_model(annotations, selector_id, fix_exon=False, found=
     )
     _set_related_feature_id(output, "cds_id", feature_model, cds_feature)
     _set_translation_qualifiers(output, cds_feature)
+    _set_annotation_qualifiers(output, exon_feature or feature_model, cds_feature)
     _set_related_feature_id(output, "mrna_id", feature_model, exon_feature)
     if exon_feature:
         output.update(sort_locations(get_feature_locations(exon_feature)))
@@ -603,6 +625,40 @@ def overlap_min_max(model, l_min, l_max):
                     if l_max < get_end(selector["location"]):
                         new_max = get_end(selector["location"])
     return new_min, new_max
+
+
+def with_annotation_releases(entry, reference_id, assemblies, last_release=None):
+    """A copy of entry with NCBI's annotation release names and their assemblies, if any."""
+    names = {
+        "annotation_releases": get_annotation_releases(reference_id, assemblies, last_release),
+        # E.g., {"GRCh38": "GRCh38.p14"}.
+        "annotation_assemblies": get_annotation_assemblies(reference_id, assemblies, last_release),
+    }
+    return {**entry, **{key: value for key, value in names.items() if value}}
+
+
+def get_non_partial_references(transcript_id, reference_id):
+    """The other references the transcript is not partial on in the NCBI annotation, best first."""
+    references = get_transcript_references(transcript_id)
+    # Prefer the assemblies of the reference (e.g., a GRCh38 patch for a GRCh38 chromosome).
+    own = [a for r in references if r["id"] == reference_id for a in r["assemblies"]]
+    return [
+        with_annotation_releases(r, r["id"], r["assemblies"], r.get("last_annotation_release"))
+        for r in select_transcript_references(
+            references, {get_assembly_id(a) for a in own}, exclude=reference_id
+        )
+    ]
+
+
+def is_partial_selector(selector):
+    """Whether a transcript feature, or its CDS, is not completely on its reference (partial)."""
+    if (selector.get("qualifiers") or {}).get("partial"):
+        return True
+    return any(
+        (child.get("qualifiers") or {}).get("partial")
+        for child in selector.get("features") or []
+        if child.get("type") == "CDS"
+    )
 
 
 def yield_overlap_ids(model, start, end):

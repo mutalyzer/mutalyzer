@@ -6,6 +6,7 @@ from .description_model import (
     variant_to_description,
     variants_to_description,
 )
+from .infos import references_to_description
 
 
 def mismatch(input_description, model_description):
@@ -476,3 +477,23 @@ def no_cds(reference_id, selector_id, path, selector_type=None):
         "details": details,
         "paths": [path],
     }
+
+
+def partial_selector(reference_id, selector_id, references=None, options=None, path=None):
+    # NC_000017.11(NM_182705.3):c.8G>A: exon 1 of NM_182705.3 is not on chr17
+    details = f"`{selector_id}` is partial on `{reference_id}` in the NCBI annotation."
+    if references:
+        details += f" It is not partial on {references_to_description(references)}."
+    output = {
+        "code": "EPARTIALSELECTOR",
+        "details": details,
+        "selector_id": selector_id,
+        "reference_id": reference_id,
+    }
+    if references:
+        output["non_partial_references"] = references
+    if options:
+        output["options"] = options
+    if path:
+        output["paths"] = [path]
+    return output

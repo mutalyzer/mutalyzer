@@ -3,6 +3,7 @@ from mutalyzer_retriever.retriever import get_reference_model_segmented
 
 from mutalyzer.reference import (
     get_internal_selector_model,
+    get_non_partial_references,
     get_selector_feature,
     get_selector_feature_model,
     index_selector_features,
@@ -72,6 +73,7 @@ def test_get_reference_model_segmented_transcript_no_siblings_ancestors_descenda
                             "end": {"type": "point", "position": 3304},
                             "strand": 1,
                         },
+                        "qualifiers": {"partial": True},
                         "features": [
                             {
                                 "id": "exon-NM_018195.3-1",
@@ -103,7 +105,8 @@ def test_get_reference_model_segmented_transcript_no_siblings_ancestors_descenda
                                     "strand": 1,
                                 },
                                 "qualifiers": {
-                                    "exception": "annotated by transcript or proteomic data"
+                                    "exception": "annotated by transcript or proteomic data",
+                                    "partial": True,
                                 },
                             },
                         ],
@@ -153,6 +156,7 @@ def test_get_reference_model_segmented_transcript_no_siblings_ancestors_no_desce
                             "end": {"type": "point", "position": 3304},
                             "strand": 1,
                         },
+                        "qualifiers": {"partial": True},
                     },
                 ],
             },
@@ -173,6 +177,7 @@ def test_get_reference_model_segmented_transcript_no_siblings_no_ancestors_desce
             "end": {"type": "point", "position": 3304},
             "strand": 1,
         },
+        "qualifiers": {"partial": True},
         "features": [
             {
                 "id": "exon-NM_018195.3-1",
@@ -204,7 +209,8 @@ def test_get_reference_model_segmented_transcript_no_siblings_no_ancestors_desce
                     "strand": 1,
                 },
                 "qualifiers": {
-                    "exception": "annotated by transcript or proteomic data"
+                    "exception": "annotated by transcript or proteomic data",
+                    "partial": True,
                 },
             },
         ],
@@ -224,6 +230,7 @@ def test_get_reference_model_segmented_transcript_no_siblings_no_descendants_no_
             "end": {"type": "point", "position": 3304},
             "strand": 1,
         },
+        "qualifiers": {"partial": True},
     }
     assert feature_model == get_reference_model_segmented(
         "NG_012337.1", "NM_018195.3", False, False, False
@@ -750,3 +757,22 @@ def test_selector_lookup_deep_tree():
     index = index_selector_features(annotations)
     assert index["NM_1"][0] is selector
     assert index["NM_1"][1] == path
+
+
+def test_non_partial_references(monkeypatch):
+    t2t = {"id": "NC_060935.1", "assemblies": ["T2T-CHM13v2"]}
+    t2t_differences = {**t2t, "differences": "4 substitutions"}
+    patch = {"id": "NW_025791792.1", "assemblies": ["GRCh38"], "differences": "2 substitutions"}
+    mane = {"id": "NW_1.1", "assemblies": ["GRCh38"], "tag": "MANE Select"}
+    exact = {"id": "NT_1.1", "assemblies": ["GRCh38"]}
+    alt = {"id": "NT_2.1", "assemblies": ["GRCh38"], "partial": True}
+    own = {"id": "NC_000011.10", "assemblies": ["GRCh38"], "partial": True}
+    references = {"NM_1.1": [t2t, patch, exact, own, mane, alt], "NM_2.1": [t2t_differences, own, patch]}
+    monkeypatch.setattr(
+        "mutalyzer.reference.get_transcript_references", lambda t: references.get(t, [])
+    )
+    # Not the reference, not partial, only without differences if there are any; own
+    # assembly first, then MANE, a chromosome.
+    assert get_non_partial_references("NM_1.1", "NC_000011.10") == [mane, exact, t2t]
+    assert get_non_partial_references("NM_2.1", "NC_000011.10") == [patch, t2t_differences]
+    assert get_non_partial_references("NM_3.1", "NC_000011.10") == []

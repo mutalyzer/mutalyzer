@@ -214,6 +214,28 @@ def test_gene_options_with_unknown_chromosomes(monkeypatch):
     assert "only" not in error["details"]
 
 
+def test_assembly_selector_partial_on_chromosome(monkeypatch):
+    # Not the chromosome, since the transcript is partial there (e.g., a fix patch instead).
+    monkeypatch.setattr(
+        "mutalyzer.description.get_chromosome_from_selector", lambda a_id, s_id: "NG_012337.1"
+    )
+    references = [{"id": "NC_000011.10", "assemblies": ["GRCh38"], "partial": True}]
+    monkeypatch.setattr("mutalyzer.description.get_transcript_references", lambda t: references)
+    output = normalize("GRCh38(NM_003002.2):c.274G>T")
+    assert output["normalized_description"] == "NG_012337.1(NM_003002.2):c.274G>T"
+    assert output["infos"][1] == {
+        "code": "IPARTIALCHROMOSOME",
+        "details": "`NM_003002.2` is partial on the chromosome `NC_000011.10` in the NCBI annotation,"
+        " so `NG_012337.1` is used.",
+        "selector_id": "NM_003002.2",
+        "chromosome_id": "NC_000011.10",
+        "reference_id": "NG_012337.1",
+    }
+    references[0].pop("partial")
+    codes = [i["code"] for i in normalize("GRCh38(NM_003002.2):c.274G>T")["infos"]]
+    assert "IPARTIALCHROMOSOME" not in codes
+
+
 def test_refseq_hint_from_the_named_assembly(monkeypatch, tmp_path):
     # L78833.1 points to different RefSeq accessions in two (synthetic) assemblies, so it is
     # ambiguous on its own: the hint comes from the assembly that was named, once.

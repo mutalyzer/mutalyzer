@@ -271,20 +271,8 @@ M2_TESTS = [
         "normalized_alt": "NG_012337.1:g.4813_4814insACT",
         "coding_protein_descriptions": {
             (
-                "NG_012337.1(NM_018195.3):c.*3687_*3688insACT",
-                "NG_012337.1(NP_060665.3):p.(=)",
-            ),
-            (
-                "NG_012337.1(NM_001082969.1):c.*3687_*3688insACT",
-                "NG_012337.1(NP_001076438.1):p.(=)",
-            ),
-            (
-                "NG_012337.1(NM_001082970.1):c.*3687_*3688insACT",
-                "NG_012337.1(NP_001076439.1):p.(=)",
-            ),
-            (
-                "NG_012337.1(NM_001082970.1):c.*3687_*3688insACT",
-                "NG_012337.1(NP_001076439.1):p.(=)",
+                "NG_012337.1(NM_012459.2):c.111_112insTAG",
+                "NG_012337.1(NP_036591.2):p.(Ala38Ter)",
             ),
         },
         "to_test": True,
@@ -1928,17 +1916,6 @@ M2_TESTS = [
         "input": "NG_012337.1(TIMM8B):c.12dupC",
         "normalized": "NG_012337.1(NM_012459.2):c.12dup",
         "genomic": "NG_012337.1:g.4911dup",
-        "coding_protein_descriptions": {
-            ("NG_012337.1(NM_018195.3):c.*3785dup", "NG_012337.1(NP_060665.3):p.(=)"),
-            (
-                "NG_012337.1(NM_001082969.1):c.*3785dup",
-                "NG_012337.1(NP_001076438.1):p.(=)",
-            ),
-            (
-                "NG_012337.1(NM_001082970.1):c.*3785dup",
-                "NG_012337.1(NP_001076439.1):p.(=)",
-            ),
-        },
         "protein_description": "NG_012337.1(NP_036591.2):p.(Ser5GlnfsTer20)",
         "to_test": True,
     },
@@ -1950,20 +1927,6 @@ M2_TESTS = [
         "input": "NG_012337.1(TIMM8B):c.12_15dupCAGC",
         "normalized": "NG_012337.1(NM_012459.2):c.12_15dup",
         "genomic": "NG_012337.1:g.4908_4911dup",
-        "coding_protein_descriptions": {
-            (
-                "NG_012337.1(NM_018195.3):c.*3782_*3785dup",
-                "NG_012337.1(NP_060665.3):p.(=)",
-            ),
-            (
-                "NG_012337.1(NM_001082969.1):c.*3782_*3785dup",
-                "NG_012337.1(NP_001076438.1):p.(=)",
-            ),
-            (
-                "NG_012337.1(NM_001082970.1):c.*3782_*3785dup",
-                "NG_012337.1(NP_001076439.1):p.(=)",
-            ),
-        },
         "protein_description": "NG_012337.1(NP_036591.2):p.(Cys6GlnfsTer20)",
         "to_test": True,
     },
@@ -2565,17 +2528,17 @@ TESTS = [
     },
     {
         "keywords": ["repeat", "reverse_strand"],
-        "input": "NG_009299.1(NM_017668.3):c.*16_*18T[8]",
-        "normalized": "NG_009299.1(NM_017668.3):c.*16_*19T[9]",
-        "normalized_alt": "NG_009299.1(NM_017668.3):c.*16_*19T[9]",
-        "genomic": "NG_009299.1:g.137761_137764A[9]",
+        "input": "NG_012337.1(NM_012459.2):c.*235_*237T[8]",
+        "normalized": "NG_012337.1(NM_012459.2):c.*235_*238T[9]",
+        "normalized_alt": "NG_012337.1(NM_012459.2):c.*235_*238T[9]",
+        "genomic": "NG_012337.1:g.3211_3214A[9]",
         "to_test": True,
     },
     {
         "keywords": ["repeat", "reverse_strand"],
-        "input": "NG_009299.1(NM_017668.3):c.33_35CAA[5]",
-        "normalized_alt": "NG_009299.1(NM_017668.3):c.34_39AAC[6]",
-        "genomic": "NG_009299.1:g.137803_137808TTG[6]",
+        "input": "NG_012337.1(NM_012459.2):c.101_103AGC[5]",
+        "normalized_alt": "NG_012337.1(NM_012459.2):c.103_108CAG[6]",
+        "genomic": "NG_012337.1:g.4817_4822GCT[6]",
         "to_test": True,
     },
     {
@@ -2610,26 +2573,12 @@ TESTS = [
     },
     {
         "keywords": ["reverse strand sequence"],
-        "input": "NG_009299.1(NM_017668.3):c.41A>C",
-        "normalized": "NG_009299.1(NM_017668.3):c.41A>C",
-        "normalized_alt": "NG_009299.1(NM_017668.3):c.41A>C",
-        "genomic": "NG_009299.1:g.137800T>G",
-        "coding_protein_descriptions": {
-            (
-                "NG_009299.1(NM_001040113.2):c.4316T>G",
-                "NG_009299.1(NP_001035202.1):p.(Leu1439Arg)",
-            ),
-            (
-                "NG_009299.1(NM_002474.3):c.4295T>G",
-                "NG_009299.1(NP_002465.1):p.(Leu1432Arg)",
-            ),
-            (
-                "NG_009299.1(NM_001143979.2):c.41A>C",
-                "NG_009299.1(NP_001137451.1):p.(Gln14ProfsTer68)",
-            ),
-        },
-        "protein_description": "NG_009299.1(NP_060138.1):p.(Gln14ProfsTer68)",
-        "rna_description": "NG_009299.1(NM_017668.3):r.(41a>c)",
+        "input": "NG_012337.1(NM_012459.2):c.41G>T",
+        "normalized": "NG_012337.1(NM_012459.2):c.41G>T",
+        "normalized_alt": "NG_012337.1(NM_012459.2):c.41G>T",
+        "genomic": "NG_012337.1:g.4882C>A",
+        "protein_description": "NG_012337.1(NP_036591.2):p.(Arg14Leu)",
+        "rna_description": "NG_012337.1(NM_012459.2):r.(41g>u)",
         "to_test": True,
     },
     {
@@ -2774,52 +2723,34 @@ TESTS = [
     },
     {
         "keywords": ["reverse strand"],
-        "input": "NG_009299.1(NM_017668.3):c.[41A>C;250del]",
-        "normalized": "NG_009299.1(NM_017668.3):c.[41A>C;*189del]",
-        "normalized_alt": "NG_009299.1(NM_017668.3):c.[41A>C;*189del]",
-        "genomic": "NG_009299.1:g.[137591del;137800T>G]",
-        "coding_protein_descriptions": {
-            (
-                "NG_009299.1(NM_001040113.2):c.[4138-31del;4316T>G]",
-                "NG_009299.1(NP_001035202.1):p.(Leu1439Arg)",
-                # TODO: Check if it should be '?'
-            ),
-            (
-                "NG_009299.1(NM_002474.3):c.[4117-31del;4295T>G]",
-                "NG_009299.1(NP_002465.1):p.(Leu1432Arg)",
-                # TODO: Check if it should be '?'
-            ),
-            (
-                "NG_009299.1(NM_001143979.2):c.[41A>C;*189del]",
-                "NG_009299.1(NP_001137451.1):p.?",
-                # TODO: Check if it should not be '?'
-            ),
-        },
-        "protein_description": "NG_009299.1(NP_060138.1):p.?",
-        # TODO: Check if it should not be '?'
+        "input": "NG_012337.1(NM_012459.2):c.[41G>T;310del]",
+        "normalized": "NG_012337.1(NM_012459.2):c.[41G>T;*13del]",
+        "normalized_alt": "NG_012337.1(NM_012459.2):c.[41G>T;*12_*13G[1]]",
+        "genomic": "NG_012337.1:g.[3437del;4882C>A]",
+        "protein_description": "NG_012337.1(NP_036591.2):p.(Arg14Leu)",
         "to_test": True,
     },
     {
         "keywords": ["reverse strand"],
-        "input": "NG_009299.1(NM_017668.3):c.[250del;41A>C]",
-        "normalized": "NG_009299.1(NM_017668.3):c.[41A>C;*189del]",
-        "normalized_alt": "NG_009299.1(NM_017668.3):c.[41A>C;*189del]",
-        "infos": ["ICORRECTEDPOINT", "ISORTEDVARIANTS"],
+        "input": "NG_012337.1(NM_012459.2):c.[310del;41G>T]",
+        "normalized": "NG_012337.1(NM_012459.2):c.[41G>T;*13del]",
+        "normalized_alt": "NG_012337.1(NM_012459.2):c.[41G>T;*12_*13G[1]]",
+        "infos": ["ICORRECTEDPOINT", "ISORTEDVARIANTS", "IPARTIALSELECTOR", "IPARTIALSELECTOR", "IPARTIALSELECTOR"],
         "to_test": True,
     },
     {
         "keywords": ["reverse strand"],
-        "input": "NG_009299.1(NM_017668.3):c.[41>CA;250del]",
-        "normalized": "NG_009299.1(NM_017668.3):c.[40dup;*189del]",
-        "genomic": "NG_009299.1:g.[137591del;137802dup]",
-        "infos": ["ICORRECTEDVARIANTTYPE", "ICORRECTEDPOINT"],
+        "input": "NG_012337.1(NM_012459.2):c.[41>CG;310del]",
+        "normalized": "NG_012337.1(NM_012459.2):c.[40dup;*13del]",
+        "genomic": "NG_012337.1:g.[3437del;4883dup]",
+        "infos": ["ICORRECTEDVARIANTTYPE", "ICORRECTEDPOINT", "IPARTIALSELECTOR", "IPARTIALSELECTOR", "IPARTIALSELECTOR"],
         "to_test": True,
     },
     {
         "keywords": ["reverse strand"],
-        "input": "NG_009299.1(NM_017668.3):c.[250del;41>CA]",
-        "normalized": "NG_009299.1(NM_017668.3):c.[40dup;*189del]",
-        "infos": ["ICORRECTEDVARIANTTYPE", "ICORRECTEDPOINT", "ISORTEDVARIANTS"],
+        "input": "NG_012337.1(NM_012459.2):c.[310del;41>CG]",
+        "normalized": "NG_012337.1(NM_012459.2):c.[40dup;*13del]",
+        "infos": ["ICORRECTEDVARIANTTYPE", "ICORRECTEDPOINT", "ISORTEDVARIANTS", "IPARTIALSELECTOR", "IPARTIALSELECTOR", "IPARTIALSELECTOR"],
         "to_test": True,
     },
     {
@@ -2827,7 +2758,7 @@ TESTS = [
         "input": "NG_009299.1(NM_002474.3):c.[310del;295G>A]",
         "normalized": "NG_009299.1(NM_002474.3):c.[295G>A;311del]",
         "normalized_alt": "NG_009299.1(NM_002474.3):c.[295G>A;310_311A[1]]",
-        "infos": ["ISORTEDVARIANTS"],
+        "infos": ["ISORTEDVARIANTS", "IPARTIALSELECTOR", "IPARTIALSELECTOR"],
         "to_test": True,
     },
     {
@@ -2995,7 +2926,7 @@ TESTS = [
         "input": "NG_012337.1(NM_012459.2):c.[8del;7_8insC]",
         "normalized": "NG_012337.1(NM_012459.2):c.8A>C",
         "normalized_alt": "NG_012337.1(NM_012459.2):c.8A>C",
-        "infos": ["ISORTEDVARIANTS"],
+        "infos": ["ISORTEDVARIANTS", "IPARTIALSELECTOR", "IPARTIALSELECTOR", "IPARTIALSELECTOR"],
         "to_test": True,
     },
     {
@@ -3272,20 +3203,6 @@ TESTS = [
         "normalized": "NG_012337.1(NM_012459.2):c.15_17dup",
         "normalized_alt": "NG_012337.1(NM_012459.2):c.15_17dup",
         "genomic": "NG_012337.1:g.4907_4909dup",
-        "coding_protein_descriptions": {
-            (
-                "NG_012337.1(NM_018195.3):c.*3781_*3783dup",
-                "NG_012337.1(NP_060665.3):p.(=)",
-            ),
-            (
-                "NG_012337.1(NM_001082969.1):c.*3781_*3783dup",
-                "NG_012337.1(NP_001076438.1):p.(=)",
-            ),
-            (
-                "NG_012337.1(NM_001082970.1):c.*3781_*3783dup",
-                "NG_012337.1(NP_001076439.1):p.(=)",
-            ),
-        },
         "protein_description": "NG_012337.1(NP_036591.2):p.(Cys6dup)",
         "to_test": True,
     },
@@ -3297,20 +3214,6 @@ TESTS = [
         "normalized": "NG_012337.1(NM_012459.2):c.17_18insGAAGGTGGCGAGCCTTG",
         "normalized_alt": "NG_012337.1(NM_012459.2):c.17_18insGAAGGTGGCGAGCCTTG",
         "genomic": "NG_012337.1:g.4907_4908ins[4888_4903;A]",
-        "coding_protein_descriptions": {
-            (
-                "NG_012337.1(NM_018195.3):c.*3781_*3782ins[*3762_*3777;A]",
-                "NG_012337.1(NP_060665.3):p.(=)",
-            ),
-            (
-                "NG_012337.1(NM_001082969.1):c.*3781_*3782ins[*3762_*3777;A]",
-                "NG_012337.1(NP_001076438.1):p.(=)",
-            ),
-            (
-                "NG_012337.1(NM_001082970.1):c.*3781_*3782ins[*3762_*3777;A]",
-                "NG_012337.1(NP_001076439.1):p.(=)",
-            ),
-        },
         "protein_description": "NG_012337.1(NP_036591.2):p.(Cys6TrpfsTer13)",
         "to_test": True,
     },
@@ -3322,20 +3225,6 @@ TESTS = [
         "normalized": "NG_012337.1(NM_012459.2):c.129G>T",
         "normalized_alt": "NG_012337.1(NM_012459.2):c.129G>T",
         "genomic": "NG_012337.1:g.4794C>A",
-        "coding_protein_descriptions": {
-            (
-                "NG_012337.1(NM_018195.3):c.*3668C>A",
-                "NG_012337.1(NP_060665.3):p.(=)",
-            ),
-            (
-                "NG_012337.1(NM_001082969.1):c.*3668C>A",
-                "NG_012337.1(NP_001076438.1):p.(=)",
-            ),
-            (
-                "NG_012337.1(NM_001082970.1):c.*3668C>A",
-                "NG_012337.1(NP_001076439.1):p.(=)",
-            ),
-        },
         "protein_description": "NG_012337.1(NP_036591.2):p.(Gln43His)",
         "to_test": True,
     },
@@ -3347,20 +3236,6 @@ TESTS = [
         "normalized": "NG_012337.1(NM_012459.2):c.130G>A",
         "normalized_alt": "NG_012337.1(NM_012459.2):c.130G>A",
         "genomic": "NG_012337.1:g.3616C>T",
-        "coding_protein_descriptions": {
-            (
-                "NG_012337.1(NM_018195.3):c.*2490C>T",
-                "NG_012337.1(NP_060665.3):p.(=)",
-            ),
-            (
-                "NG_012337.1(NM_001082969.1):c.*2490C>T",
-                "NG_012337.1(NP_001076438.1):p.(=)",
-            ),
-            (
-                "NG_012337.1(NM_001082970.1):c.*2490C>T",
-                "NG_012337.1(NP_001076439.1):p.(=)",
-            ),
-        },
         "protein_description": "NG_012337.1(NP_036591.2):p.(Val44Met)",
         "to_test": True,
     },
@@ -3380,6 +3255,7 @@ TESTS = [
         "keywords": ["no cds for coding transcripts #73"],
         "input": "NG_009930.1(NM_001099625.2):c.1010",
         "errors": [
+            "EPARTIALSELECTOR",
             "ENOCDS",
         ],
         "to_test": True,
@@ -3388,6 +3264,7 @@ TESTS = [
         "keywords": ["no cds for coding transcripts #73", "intronic offset"],
         "input": "NG_009930.1(NM_001099625.2):c.1010+1del",
         "errors": [
+            "EPARTIALSELECTOR",
             "ENOCDS",
         ],
         "to_test": True,
@@ -3396,8 +3273,33 @@ TESTS = [
         "keywords": ["no cds for coding transcripts #73"],
         "input": "NG_012337.3(NM_003002.4):c.274delinsNG_009930.1(NM_001099625.2):c.1010",
         "errors": [
+            "EPARTIALSELECTOR",
             "ENOCDS",
         ],
+        "to_test": True,
+    },
+    {
+        "keywords": ["no cds for coding transcripts #73"],
+        "input": "TEST_REF(NM_NOCDS):c.10",
+        "errors": ["ENOCDS"],
+        "to_test": True,
+    },
+    {
+        "keywords": ["no cds for coding transcripts #73", "intronic offset"],
+        "input": "TEST_REF(NM_NOCDS):c.15+1del",
+        "errors": ["ENOCDS"],
+        "to_test": True,
+    },
+    {
+        "keywords": ["no cds for coding transcripts #73"],
+        "input": "NG_012337.3(NM_003002.4):c.274delinsTEST_REF(NM_NOCDS):c.10",
+        "errors": ["ENOCDS"],
+        "to_test": True,
+    },
+    {
+        "keywords": ["no cds for coding transcripts #73", "non coding coordinate system"],
+        "input": "TEST_REF(NM_NOCDS):n.10del",
+        "errors": ["ENOCDS"],
         "to_test": True,
     },
     {
@@ -3539,7 +3441,7 @@ TESTS = [
         "keywords": ["coding transcript with no cds and non coding coordinate system"],
         "input": "NG_009930.1(NM_001099625.2):n.110del",
         "errors": [
-            "ENOCDS",
+            "EPARTIALSELECTOR",
         ],
         "to_test": True,
     },
@@ -4014,8 +3916,15 @@ TESTS = [
     },
     {
         "keywords": ["no selector", "only non-coding selector", "other mRNA selectors"],
+        "input": "NG_007107.2:n.10del",
+        "normalized": "NG_007107.2(NR_031757.1):n.10del",
+        "to_test": True,
+    },
+    {
+        "keywords": ["no selector", "only non-coding selector", "partial selector"],
+        # The 5' end of NR_034118.2 is not on NG_008376.4.
         "input": "NG_008376.4:n.10del",
-        "normalized": "NG_008376.4(NR_034118.2):n.10del",
+        "errors": ["EPARTIALSELECTOR"],
         "to_test": True,
     },
     {

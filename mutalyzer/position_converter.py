@@ -6,7 +6,12 @@ import mutalyzer.infos as infos
 
 from .converter.to_hgvs_coordinates import to_hgvs_locations
 from .description import Description
-from .reference import get_coordinate_system_from_reference, is_selector_in_reference
+from .reference import (
+    get_coordinate_system_from_reference,
+    get_internal_selector_model,
+    get_non_partial_references,
+    is_selector_in_reference,
+)
 from .util import check_errors
 
 
@@ -143,11 +148,33 @@ class PositionConvert(object):
                 self.errors.append(
                     errors.no_to_selector(self.reference_id, self.to_selector_id)
                 )
+            else:
+                self._check_to_selector_partial()
 
         if (self.to_selector_id == self.from_selector_id) and (
             self.to_coordinate_system == self.from_coordinate_system
         ):
             self.infos.append(infos.from_to_selector_equal())
+
+    def _check_to_selector_partial(self):
+        reference = self.description.references["reference"]
+        selector_model = get_internal_selector_model(
+            reference["annotations"], self.to_selector_id, True
+        )
+        reference_id = reference["annotations"]["id"]
+        if self.to_selector_id != reference_id and (
+            selector_model.get("partial") or selector_model.get("cds_partial")
+        ):
+            self.errors.append(
+                errors.partial_selector(
+                    reference_id,
+                    self.to_selector_id,
+                    # By the transcript (e.g., for a protein selector), as in the index.
+                    get_non_partial_references(
+                        selector_model.get("mrna_id") or self.to_selector_id, reference_id
+                    ),
+                )
+            )
 
     @check_errors
     def _convert(self):
@@ -162,9 +189,12 @@ class PositionConvert(object):
     @check_errors
     def _add_overlapping(self):
         if self.include_overlapping:
+            info_count = len(self.description.infos)
             self.description.construct_equivalent(
                 self.description.internal_indexing_model, False
             )
+            # E.g., why partial selectors are left out.
+            self.infos += self.description.infos[info_count:]
             overlap = {}
             for k in self.description.equivalent:
                 if k != "g":
