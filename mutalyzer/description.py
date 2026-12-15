@@ -2509,7 +2509,7 @@ class Description:
                     selector = (selector.get("exon"), selector.get("cds")[0], self.is_inverted())
                 elif selector.get("exon") and selector.get("cds") is None:
                     selector = (selector.get("exon"), self.is_inverted())
-            output["dot"] = graph_to_dot(self.graph, self.sequence, selector)
+            output["dot"] = graph_to_dot(self.graph, self.sequence, selector, edges_limit=200)
 
             if self.only_variants:
                 output["supremal"] = {
