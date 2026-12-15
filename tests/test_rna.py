@@ -400,6 +400,7 @@ def test_rna(input_description, normalized):
 def test_rna_splice_sites_errors(input_description):
     d = normalize(input_description)
     assert d["rna"]["errors"] == [ESPLICESITE]
+    assert d["protein"]["errors"] == [ESPLICESITE]
 
 
 @pytest.mark.parametrize(

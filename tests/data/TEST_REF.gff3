@@ -24,3 +24,7 @@ TEST_REF	TestSeq	lnc_RNA	60	1350	.	-	.	ID=rna-NR_MINUS;Parent=gene-MINUS;transcr
 TEST_REF	TestSeq	exon	900	1350	.	-	.	ID=exon-NR_MINUS-1;Parent=rna-NR_MINUS;transcript_id=NR_MINUS
 TEST_REF	TestSeq	exon	350	700	.	-	.	ID=exon-NR_MINUS-2;Parent=rna-NR_MINUS;transcript_id=NR_MINUS
 TEST_REF	TestSeq	exon	60	250	.	-	.	ID=exon-NR_MINUS-3;Parent=rna-NR_MINUS;transcript_id=NR_MINUS
+TEST_REF	TestSeq	gene	1356	1400	.	+	.	ID=gene-NOCDS;Name=NOCDS
+TEST_REF	TestSeq	mRNA	1356	1400	.	+	.	ID=rna-NM_NOCDS;Parent=gene-NOCDS;transcript_id=NM_NOCDS
+TEST_REF	TestSeq	exon	1356	1370	.	+	.	ID=exon-NM_NOCDS-1;Parent=rna-NM_NOCDS;transcript_id=NM_NOCDS
+TEST_REF	TestSeq	exon	1381	1400	.	+	.	ID=exon-NM_NOCDS-2;Parent=rna-NM_NOCDS;transcript_id=NM_NOCDS

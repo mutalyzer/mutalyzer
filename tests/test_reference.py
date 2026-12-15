@@ -1,7 +1,14 @@
 import pytest
 from mutalyzer_retriever.retriever import get_reference_model_segmented
 
-from mutalyzer.reference import get_internal_selector_model, get_selector_feature
+from mutalyzer.reference import (
+    get_internal_selector_model,
+    get_non_partial_references,
+    get_selector_feature,
+    get_selector_feature_model,
+    get_selector_versions,
+    index_selector_features,
+)
 
 from .commons import monkey_patches
 
@@ -67,6 +74,7 @@ def test_get_reference_model_segmented_transcript_no_siblings_ancestors_descenda
                             "end": {"type": "point", "position": 3304},
                             "strand": 1,
                         },
+                        "qualifiers": {"partial": True},
                         "features": [
                             {
                                 "id": "exon-NM_018195.3-1",
@@ -98,7 +106,8 @@ def test_get_reference_model_segmented_transcript_no_siblings_ancestors_descenda
                                     "strand": 1,
                                 },
                                 "qualifiers": {
-                                    "exception": "annotated by transcript or proteomic data"
+                                    "exception": "annotated by transcript or proteomic data",
+                                    "partial": True,
                                 },
                             },
                         ],
@@ -148,6 +157,7 @@ def test_get_reference_model_segmented_transcript_no_siblings_ancestors_no_desce
                             "end": {"type": "point", "position": 3304},
                             "strand": 1,
                         },
+                        "qualifiers": {"partial": True},
                     },
                 ],
             },
@@ -168,6 +178,7 @@ def test_get_reference_model_segmented_transcript_no_siblings_no_ancestors_desce
             "end": {"type": "point", "position": 3304},
             "strand": 1,
         },
+        "qualifiers": {"partial": True},
         "features": [
             {
                 "id": "exon-NM_018195.3-1",
@@ -199,7 +210,8 @@ def test_get_reference_model_segmented_transcript_no_siblings_no_ancestors_desce
                     "strand": 1,
                 },
                 "qualifiers": {
-                    "exception": "annotated by transcript or proteomic data"
+                    "exception": "annotated by transcript or proteomic data",
+                    "partial": True,
                 },
             },
         ],
@@ -219,6 +231,7 @@ def test_get_reference_model_segmented_transcript_no_siblings_no_descendants_no_
             "end": {"type": "point", "position": 3304},
             "strand": 1,
         },
+        "qualifiers": {"partial": True},
     }
     assert feature_model == get_reference_model_segmented(
         "NG_012337.1", "NM_018195.3", False, False, False
@@ -606,3 +619,177 @@ def test_get_internal_selector_model_mane_tag(tag, mane_tag):
     gene = {"id": "GENE", "type": "gene", "location": _location(0, 100), "features": [mrna]}
     annotations = {"id": "REF", "type": "record", "location": _location(0, 100), "features": [gene]}
     assert get_internal_selector_model(annotations, "ENST00000000001.1").get("tag") == mane_tag
+
+
+def test_index_selector_features_first_of_repeated_id():
+    # NM_1 is in two genes: the index keeps the first, as the search does.
+    def mrna(gene):
+        exon = {"id": f"exon-{gene}", "type": "exon", "location": _location(0, 10)}
+        return {"id": "NM_1", "type": "mRNA", "location": _location(0, 10), "features": [exon]}
+    genes = [
+        {"id": gene, "type": "gene", "location": _location(0, 10), "features": [mrna(gene)]}
+        for gene in ("A", "B")
+    ]
+    annotations = {"id": "REF", "type": "record", "location": _location(0, 10), "features": genes}
+    index = index_selector_features(annotations)
+    assert set(index) == {"NM_1"}
+    assert index["NM_1"] == get_selector_feature_model(annotations, "NM_1")
+    assert index["NM_1"][1] == [0, 0]
+
+
+@pytest.fixture
+def selector_tree():
+    # The root is excluded, even when it could itself be a selector. A non-selector
+    # with a matching id must not hide a later selector or its descendants.
+    return {
+        "id": "ROOT", "type": "mRNA", "features": [
+            {"id": "NM_1", "type": "exon"},
+            {"type": "gene", "features": []},
+            {"id": "GENE", "type": "gene", "features": [
+                {"id": "NM_1", "type": "mRNA", "features": [
+                    {"type": "exon"},
+                    {"id": "NP_1", "type": "CDS"},
+                    {"id": "NP_1", "type": "CDS"},
+                ]},
+                {"id": "NR_1", "type": "ncRNA", "features": []},
+            ]},
+            {"id": "FLAT", "type": "gene", "features": [
+                {"type": "exon"},
+                {"id": "NP_FLAT", "type": "CDS"},
+            ]},
+            {"features": [
+                {},
+                {"id": "NM_1", "type": "mRNA", "features": [
+                    {"id": "NP_2", "type": "CDS"},
+                ]},
+            ]},
+        ],
+    }
+
+
+SELECTOR_PATHS = {
+    "NM_1": [2, 0],
+    "NP_1": [2, 0, 1],
+    "NR_1": [2, 1],
+    "FLAT": [3],
+    "NP_FLAT": [3, 1],
+    "NP_2": [4, 1, 0],
+}
+
+
+@pytest.mark.parametrize("prefix", [None, [], [7, 3]])
+@pytest.mark.parametrize("selector_id, expected_path", SELECTOR_PATHS.items())
+def test_selector_lookup_paths(selector_tree, selector_id, expected_path, prefix):
+    original_prefix = None if prefix is None else list(prefix)
+    expected_feature = selector_tree
+    for i in expected_path:
+        expected_feature = expected_feature["features"][i]
+    feature, path = get_selector_feature_model(selector_tree, selector_id, prefix)
+    assert feature is expected_feature
+    assert path == (prefix or []) + expected_path
+    assert prefix == original_prefix
+
+
+@pytest.mark.parametrize("selector_id", ["ROOT", "GENE", "missing", "", None])
+def test_selector_lookup_missing(selector_tree, selector_id):
+    assert get_selector_feature_model(selector_tree, selector_id) == (None, None)
+
+
+def test_selector_index_paths(selector_tree):
+    index = index_selector_features(selector_tree)
+    assert {key: value[1] for key, value in index.items()} == SELECTOR_PATHS
+    for selector_id, (feature, path) in index.items():
+        found, found_path = get_selector_feature_model(selector_tree, selector_id)
+        assert feature is found
+        assert path == found_path
+
+
+@pytest.mark.parametrize(
+    "selector_ids",
+    [
+        set(),
+        {"NM_1"},
+        {"NP_1", "NR_1", "FLAT"},
+        {"NM_1", "NP_2"},  # Still descend into a duplicate after finding its id.
+        {"ROOT", "GENE", "missing", "", None},
+        {"NM_1", "missing"},
+        set(SELECTOR_PATHS),
+    ],
+)
+def test_selector_index_subset(selector_tree, selector_ids):
+    original_ids = set(selector_ids)
+    index = index_selector_features(selector_tree, selector_ids)
+    expected_ids = SELECTOR_PATHS.keys() & selector_ids
+    assert set(index) == expected_ids
+    for selector_id in expected_ids:
+        feature, path = get_selector_feature_model(selector_tree, selector_id)
+        assert index[selector_id][0] is feature
+        assert index[selector_id][1] == path
+    assert selector_ids == original_ids
+
+
+def test_selector_index_subset_stops_when_complete():
+    class UnvisitedFeature(dict):
+        def get(self, *args):
+            pytest.fail("Indexing should stop once all requested selectors are found")
+
+    selector = {"id": "NM_1", "type": "mRNA", "features": [UnvisitedFeature()]}
+    annotations = {"features": [selector, UnvisitedFeature()]}
+    index = index_selector_features(annotations, ["NM_1", "NM_1"])
+    assert index["NM_1"][0] is selector
+    assert index["NM_1"][1] == [0]
+    assert index_selector_features(UnvisitedFeature(), []) == {}
+
+
+@pytest.mark.parametrize("annotations", [{}, {"features": []}])
+def test_selector_lookup_empty(annotations):
+    assert get_selector_feature_model(annotations, "missing") == (None, None)
+    assert index_selector_features(annotations) == {}
+
+
+def test_selector_lookup_deep_tree():
+    selector = {"id": "NM_1", "type": "mRNA"}
+    annotations = selector
+    for _ in range(1500):
+        annotations = {"features": [annotations]}
+    feature, path = get_selector_feature_model(annotations, "NM_1")
+    assert feature is selector
+    assert path == [0] * 1500
+    index = index_selector_features(annotations)
+    assert index["NM_1"][0] is selector
+    assert index["NM_1"][1] == path
+
+
+def test_non_partial_references(monkeypatch):
+    t2t = {"id": "NC_060935.1", "assemblies": ["T2T-CHM13v2"]}
+    t2t_differences = {**t2t, "differences": "4 substitutions"}
+    patch = {"id": "NW_025791792.1", "assemblies": ["GRCh38"], "differences": "2 substitutions"}
+    mane = {"id": "NW_1.1", "assemblies": ["GRCh38"], "tag": "MANE Select"}
+    exact = {"id": "NT_1.1", "assemblies": ["GRCh38"]}
+    alt = {"id": "NT_2.1", "assemblies": ["GRCh38"], "partial": True}
+    own = {"id": "NC_000011.10", "assemblies": ["GRCh38"], "partial": True}
+    references = {"NM_1.1": [t2t, patch, exact, own, mane, alt], "NM_2.1": [t2t_differences, own, patch]}
+    monkeypatch.setattr(
+        "mutalyzer.reference.get_transcript_references", lambda t: references.get(t, [])
+    )
+    # Not the reference, not partial, only without differences if there are any; own
+    # assembly first, then MANE, a chromosome.
+    assert get_non_partial_references("NM_1.1", "NC_000011.10") == [mane, exact, t2t]
+    assert get_non_partial_references("NM_2.1", "NC_000011.10") == [patch, t2t_differences]
+    assert get_non_partial_references("NM_3.1", "NC_000011.10") == []
+
+
+def test_get_selector_versions():
+    # Each once (NM_1.2 is in two genes); a version only for an id without one.
+    def mrna(transcript_id, protein_id):
+        return {"id": transcript_id, "type": "mRNA", "features": [{"id": protein_id, "type": "CDS"}]}
+    genes = [
+        {"id": "A", "type": "gene", "features": [mrna("NM_1.2", "NP_1.1"), mrna("NM_1.3", "NP_1.2")]},
+        {"id": "B", "type": "gene", "features": [mrna("NM_1.2", "NP_1.1"), mrna("NM_10.1", "NP_10.1")]},
+    ]
+    model = {"annotations": {"id": "REF", "type": "record", "features": genes}}
+    assert get_selector_versions("NM_1", model) == ["NM_1.2", "NM_1.3"]
+    assert get_selector_versions("NP_1", model) == ["NP_1.1", "NP_1.2"]
+    assert get_selector_versions("NM_1.1", model) == []
+    assert get_selector_versions("NM_1.2", model) == []
+    assert get_selector_versions("A", model) == []

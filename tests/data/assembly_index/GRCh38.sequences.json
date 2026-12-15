@@ -1,0 +1,31 @@
+{
+  "_comment": "Synthetic sequences index for the tests: a made-up patch (name, UCSC name) and the GenBank record L78833.1 stand for NG_012337.1, and KJ082064.1 for a sequence without a RefSeq accession, all present in tests/data.",
+  "assembly_id": "GRCh38",
+  "releases": {
+    "20250801": "GRCh38.p14"
+  },
+  "sequences": {
+    "NG_012337.1": {
+      "name": "HG0000_TEST_PATCH",
+      "role": "fix-patch",
+      "chromosome": "11",
+      "unit": "PATCHES",
+      "genbank": "L78833.1",
+      "ucsc": "chr11_TEST0001v1_fix",
+      "releases": [
+        "20250801"
+      ]
+    },
+    "KJ082064.1": {
+      "name": "HSCHR0_TEST_UNLOCALIZED",
+      "role": "unlocalized-scaffold",
+      "chromosome": "11",
+      "unit": "Primary Assembly",
+      "genbank": "KJ082064.1",
+      "ucsc": "chr11_TEST0002v1_random",
+      "releases": [
+        "20250801"
+      ]
+    }
+  }
+}

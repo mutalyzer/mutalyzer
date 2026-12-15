@@ -3,13 +3,20 @@ import copy
 import re
 
 from mutalyzer_mutator.util import reverse_complement
-from mutalyzer_retriever.reference import ASSEMBLIES, get_reference_mol_type
+from mutalyzer_retriever.reference import (
+    get_annotation_assemblies,
+    get_annotation_releases,
+    get_assembly_id,
+    get_reference_mol_type,
+    select_transcript_references,
+)
 from mutalyzer_retriever.retriever import (
     NoReferenceError,
     NoReferenceRetrieved,
     ReferenceParseError,
     extract_feature_model,
     get_reference_model,
+    get_transcript_references,
 )
 
 from .util import get_end, get_start, get_submodel_by_path
@@ -240,25 +247,72 @@ def get_selector_feature_model(feature_model, feature_id, path=None):
     Returns: (sub_feature, path) tuple or (None, None)
     where path is a list of indices like [0, 2, 1] to navigate features.
     """
-    if path is None:
-        path = []
-
-    for i, child in enumerate(feature_model.get("features", [])):
-        if (
+    # Keep one iterator per ancestor; allocate a path only for the matching feature.
+    stack = [enumerate(feature_model.get("features", []))]
+    indices = []
+    while stack:
+        for i, child in stack[-1]:
+            if (
                 child.get("id")
                 and child["id"] == feature_id
                 and (
                     child.get("type") in SELECTOR_FEATURE_TYPES
                     or _is_flat_coding_gene(child)
                 )
-        ):
-            return child, path + [i]
-
-        result, result_path = get_selector_feature_model(child, feature_id, path + [i])
-        if result:
-            return result, result_path
+            ):
+                return child, (path or []) + indices + [i]
+            children = child.get("features")
+            if children:
+                stack.append(enumerate(children))
+                indices.append(i)
+                break
+        else:
+            stack.pop()
+            if indices:
+                indices.pop()
 
     return None, None
+
+
+def index_selector_features(feature_model, selector_ids=None):
+    """
+    Map each selector id to the (sub_feature, path) that get_selector_feature_model
+    returns for it: the first match, in the same order, found in one pass.
+
+    If selector_ids is provided, only index those ids and stop once all are found.
+    An empty collection needs no traversal; None indexes every selector.
+    """
+    index = {}
+    remaining = None if selector_ids is None else set(selector_ids)
+    if remaining is not None and not remaining:
+        return index
+    stack = [enumerate(feature_model.get("features", []))]
+    path = []
+    while stack:
+        for i, child in stack[-1]:
+            if remaining is None or child.get("id") in remaining:
+                feature_type = child.get("type")
+                if feature_type in SELECTOR_FEATURE_TYPES or (
+                    feature_type == "gene" and _is_flat_coding_gene(child)
+                ):
+                    feature_id = child.get("id")
+                    if feature_id and feature_id not in index:
+                        index[feature_id] = child, path + [i]
+                        if remaining is not None:
+                            remaining.remove(feature_id)
+                            if not remaining:
+                                return index
+            children = child.get("features")
+            if children:
+                stack.append(enumerate(children))
+                path.append(i)
+                break
+        else:
+            stack.pop()
+            if path:
+                path.pop()
+    return index
+
 
 def get_value_by_path(annotations, path):
     """
@@ -329,7 +383,21 @@ def _set_translation_qualifiers(output, cds_feature):
         output["translation_table"] = qualifiers["translation_table"]
 
 
-def get_internal_selector_model(annotations, selector_id, fix_exon=False):
+def _set_annotation_qualifiers(output, transcript, cds_feature):
+    """
+    How the transcript is annotated on its reference, as the retriever gives it (NCBI): if it
+    is partial (not completely on it), for the CDS too, and the differences.
+    """
+    qualifiers = (transcript or {}).get("qualifiers") or {}
+    for key in ("partial", "sequence_mismatch", "sequence_mismatch_details"):
+        if qualifiers.get(key):
+            output[key] = qualifiers[key]
+    cds_partial = ((cds_feature or {}).get("qualifiers") or {}).get("partial")
+    if cds_partial:
+        output["cds_partial"] = cds_partial
+
+
+def get_internal_selector_model(annotations, selector_id, fix_exon=False, found=None):
     """
     Extract and flatten the selector model.
 
@@ -337,6 +405,8 @@ def get_internal_selector_model(annotations, selector_id, fix_exon=False):
         annotations: Root annotation structure containing genes and transcripts.
         selector_id: ID of the selector (gene, mRNA, ncRNA, or CDS).
         fix_exon: If True, creates a single exon spanning the entire transcript when none exist.
+        found: The (sub_feature, path) of the selector, if already known
+            (see index_selector_features).
 
     Returns:
         dict: Flattened selector model with keys:
@@ -348,7 +418,7 @@ def get_internal_selector_model(annotations, selector_id, fix_exon=False):
             - inverted: Boolean indicating reverse strand.
         None: If selector not found.
     """
-    feature_model, path = get_selector_feature_model(annotations, selector_id)
+    feature_model, path = found or get_selector_feature_model(annotations, selector_id)
 
     if not feature_model:
         if fix_exon:
@@ -385,6 +455,7 @@ def get_internal_selector_model(annotations, selector_id, fix_exon=False):
     )
     _set_related_feature_id(output, "cds_id", feature_model, cds_feature)
     _set_translation_qualifiers(output, cds_feature)
+    _set_annotation_qualifiers(output, exon_feature or feature_model, cds_feature)
     _set_related_feature_id(output, "mrna_id", feature_model, exon_feature)
     if exon_feature:
         output.update(sort_locations(get_feature_locations(exon_feature)))
@@ -465,6 +536,18 @@ def is_selector_in_reference(selector_id, model):
         if selector_id == reference_selector_id:
             return True
     return False
+
+
+def get_selector_versions(selector_id, model):
+    """
+    The selector ids of the model that are a version of selector_id, if it has none
+    (e.g., NM_003002.4 for NM_003002), each once.
+    """
+    return [
+        reference_selector_id
+        for reference_selector_id in dict.fromkeys(yield_selector_ids(model))
+        if reference_selector_id.rpartition(".")[0] == selector_id
+    ]
 
 
 def yield_selectors(model):
@@ -556,6 +639,40 @@ def overlap_min_max(model, l_min, l_max):
     return new_min, new_max
 
 
+def with_annotation_releases(entry, reference_id, assemblies, last_release=None):
+    """A copy of entry with NCBI's annotation release names and their assemblies, if any."""
+    names = {
+        "annotation_releases": get_annotation_releases(reference_id, assemblies, last_release),
+        # E.g., {"GRCh38": "GRCh38.p14"}.
+        "annotation_assemblies": get_annotation_assemblies(reference_id, assemblies, last_release),
+    }
+    return {**entry, **{key: value for key, value in names.items() if value}}
+
+
+def get_non_partial_references(transcript_id, reference_id):
+    """The other references the transcript is not partial on in the NCBI annotation, best first."""
+    references = get_transcript_references(transcript_id)
+    # Prefer the assemblies of the reference (e.g., a GRCh38 patch for a GRCh38 chromosome).
+    own = [a for r in references if r["id"] == reference_id for a in r["assemblies"]]
+    return [
+        with_annotation_releases(r, r["id"], r["assemblies"], r.get("last_annotation_release"))
+        for r in select_transcript_references(
+            references, {get_assembly_id(a) for a in own}, exclude=reference_id
+        )
+    ]
+
+
+def is_partial_selector(selector):
+    """Whether a transcript feature, or its CDS, is not completely on its reference (partial)."""
+    if (selector.get("qualifiers") or {}).get("partial"):
+        return True
+    return any(
+        (child.get("qualifiers") or {}).get("partial")
+        for child in selector.get("features") or []
+        if child.get("type") == "CDS"
+    )
+
+
 def yield_overlap_ids(model, start, end):
     for gene in yield_gene_models(model):
         if _is_flat_coding_gene(gene):
@@ -591,7 +708,7 @@ def get_only_selector_id(model, coordinate_system):
     return selectors[0]["id"] if len(selectors) == 1 else None
 
 
-def _gene_selector_ids(gene):
+def get_gene_selector_ids(gene):
     """
     Selector IDs a gene resolves to by name/HGNC lookup: its own id for a
     flat coding gene (mitochondrial DNA, bacteria), else its mRNA/ncRNA/CDS.
@@ -618,25 +735,16 @@ def get_gene_selectors(gene_name, model):
     """
     for gene in yield_gene_models(model):
         if gene.get("id") == gene_name:
-            return _gene_selector_ids(gene)
+            return get_gene_selector_ids(gene)
     return []
 
 
-def get_gene_selectors_hgnc(hgnc_id, model):
-    """
-    Get all selector IDs for a gene identified by HGNC ID.
-
-    Args:
-        hgnc_id: HGNC identifier (e.g., '10683').
-        model: Reference model.
-
-    Returns:
-        List of selector IDs, empty list if gene not found.
-    """
+def get_gene_by_hgnc(hgnc_id, model):
+    """The gene feature with this HGNC id (e.g., CDKN2A for 1787), None if not found."""
     for gene in yield_gene_models(model):
         if gene.get("qualifiers", {}).get("HGNC") == hgnc_id:
-            return _gene_selector_ids(gene)
-    return []
+            return gene
+    return None
 
 
 def coordinate_system_from_mol_type(mol_type):
@@ -652,7 +760,12 @@ def coordinate_system_from_mol_type(mol_type):
 
 
 def get_coordinate_system_from_selector_id(model, selector_id):
-    selector = get_selector_feature(model["annotations"], selector_id)
+    return coordinate_system_from_selector(
+        get_selector_feature(model["annotations"], selector_id)
+    )
+
+
+def coordinate_system_from_selector(selector):
     if selector.get("type") == "gene":
         return "c"
     return coordinate_system_from_mol_type(selector.get("type"))
@@ -755,10 +868,3 @@ def get_mane_transcript(suggestions, reference_id):
             mane_plus_clinical = transcript
 
     return mane_plus_clinical
-
-
-def get_assembly_from_chr_id(chr_id):
-    for a in ASSEMBLIES:
-        if chr_id in ASSEMBLIES[a].values():
-            return a
-    return None

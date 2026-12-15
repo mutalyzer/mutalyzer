@@ -6,6 +6,7 @@ from .description_model import (
     variant_to_description,
     variants_to_description,
 )
+from .infos import references_to_description
 
 
 def mismatch(input_description, model_description):
@@ -14,35 +15,132 @@ def mismatch(input_description, model_description):
         "details": f"Model description {model_description} differs from the input description {input_description}.",
     }
 
-def gene_as_reference_id(gene_name, chr_ids, options, path):
+def _only_organism(options):
+    # E.g., " Options are given for Homo sapiens (human) only." (all options of one known organism).
+    organisms = {o.get("organism") for entries in options.values() for o in entries}
+    if len(organisms) == 1 and None not in organisms:
+        return f" Options are given for {organisms.pop()} only."
+    return ""
+
+def gene_as_reference_id(gene_name, chr_ids, options, path, note=None):
     # SDHD:c.274G>T
-    return {
+    error = {
         "code": "EGENEASREFERENCEID",
-        "details": f"`{gene_name}` is an invalid reference identifier; it appears to be a gene name.",
+        "details": f"`{gene_name}` is an invalid reference identifier; it appears to be a gene name."
+        + _only_organism(options),
         "gene": gene_name,
         "chr_ids": chr_ids,
         "options": options,
         "paths": [path],
     }
+    if note:
+        # E.g., SDHD:g.274G>T: the options use c. or n.
+        error["details"] += f" {note}"
+        error["note"] = note
+    return error
 
-def selector_options(selector_id, selector_type, options, path):
+def chromosome_as_reference_id(chromosome, options, path):
+    # chr7:g.100A>G, 7:g.100A>G
+    return {
+        "code": "ECHROMOSOMEASREFERENCEID",
+        "details": f"`{chromosome}` is an invalid reference identifier; it appears to be a chromosome name."
+        + _only_organism(options),
+        "chromosome": chromosome,
+        "options": options,
+        "paths": [path],
+    }
+
+def selector_options(selector_id, selector_type, options, path, note=None):
     # Gene name only: NG_007485.1(CDKN2A):n.204_205insATC
     # Gene name with some old format: NG_007485.1(CDKN2A_v001):n.204_205insATC
     # HGNC id: NG_007485.1(1787):n.204_205insATC
     # Check if it should be merged with EGENEASREFERENCEID.
-    # For a transcript accession without a version it could be raised as well.
-    return {
+    # Accession without a version, more on the reference: NC_000017.11(NM_182705):c.10del
+    error = {
         "code": "ESELECTOROPTIONS",
         "details": f"`{selector_id}` is an invalid selector; it was identified as a `{selector_type}` selector.",
         "options": options,
         "paths": [path],
     }
+    if note:
+        # E.g., NG_007485.1(CDKN2A):g.204_205insATC: the options use c. or n.
+        error["details"] += f" {note}"
+        error["note"] = note
+    return error
+
+def _quoted(gene_name):
+    return f"`{gene_name}`" if gene_name else "It"
+
+
+def _on(reference_id):
+    # Only the transcripts on that reference are options, e.g., NG_007485.1(CDKN2A).
+    return f" on `{reference_id}`" if reference_id else ""
+
+
+def gene_other_transcripts_note(gene_name, coordinate_system, reference_id=None):
+    # SDHD:n.274G>T: the options use c., since SDHD has no non-coding transcripts.
+    kind, other = ("coding", "n") if coordinate_system == "c" else ("non-coding", "c")
+    return (
+        f"{_quoted(gene_name)} has no {kind} transcripts{_on(reference_id)}, so the"
+        f" options use `{other}.` instead of `{coordinate_system}.`. Check the positions,"
+        " as these coordinate systems use different numbering."
+    )
+
+
+def gene_no_coding_transcripts_note(gene_name, reference_id=None):
+    # A p. description with a gene that has only non-coding transcripts.
+    return (
+        f"{_quoted(gene_name)} has no coding transcripts{_on(reference_id)}, so there is"
+        " no protein to describe."
+    )
+
+
+def gene_coordinate_system_note(gene_name, coordinate_system):
+    # SDHD:g.274G>T: the options use c. or n.
+    return (
+        f"{_quoted(gene_name)} is a gene name. Its transcripts cannot be described using"
+        f" the `{coordinate_system}.` coordinate system. The suggested descriptions use"
+        " `c.` or `n.`, depending on the transcript. Check the positions, as these"
+        " coordinate systems use different numbering."
+    )
+
 
 def reference_not_retrieved(reference_id, path):
     # NO_REF:g.100del
     return {
         "code": "ERETR",
         "details": f"`{reference_id}` could not be retrieved; it may be an invalid reference identifier.",
+        "paths": [path],
+    }
+
+
+def not_in_assembly(assembly_id, selector_id, assemblies, path):
+    # GRCh37(NM_000015.2):c.10del: only annotated in GRCh38 and T2T-CHM13v2
+    if selector_id and assemblies:
+        if len(assemblies) == 1:
+            others = assemblies[0]
+        else:
+            others = f"{', '.join(assemblies[:-1])} and {assemblies[-1]}"
+        details = (
+            f"`{selector_id}` is not annotated in {assembly_id}."
+            f" It is annotated in {others}."
+        )
+    elif selector_id:
+        # Not in the references indices (e.g., unknown or without them): no claim.
+        details = f"No reference could be found for `{selector_id}` in {assembly_id}."
+    else:
+        # GRCh38:g.100del
+        details = (
+            f"`{assembly_id}` is an assembly, which needs a chromosome or a transcript to"
+            f" choose a reference sequence from it, e.g., `{assembly_id}(chr11)` or"
+            f" `{assembly_id}(NM_003002.4)`."
+        )
+    return {
+        "code": "ENOTINASSEMBLY",
+        "details": details,
+        "assembly_id": assembly_id,
+        "selector_id": selector_id,
+        "assemblies": assemblies,
         "paths": [path],
     }
 
@@ -437,11 +535,11 @@ def lengths_difference(length, accepted_difference):
     }
 
 
-def cds_slices(selector_id, exception_message):
+def cds_slices(selector_id):
     # NM_004152.3:c.205_685del
     return {
         "code": "ECDSSLICES",
-        "details": f"`{selector_id}` has non-consecutive CDS slices; annotation exception: {exception_message}."
+        "details": f"Ribosomal slippage is annotated for `{selector_id}` and is currently not supported."
     }
 
 
@@ -457,3 +555,23 @@ def no_cds(reference_id, selector_id, path, selector_type=None):
         "details": details,
         "paths": [path],
     }
+
+
+def partial_selector(reference_id, selector_id, references=None, options=None, path=None):
+    # NC_000017.11(NM_182705.3):c.8G>A: exon 1 of NM_182705.3 is not on chr17
+    details = f"`{selector_id}` is partial on `{reference_id}` in the NCBI annotation."
+    if references:
+        details += f" It is not partial on {references_to_description(references)}."
+    output = {
+        "code": "EPARTIALSELECTOR",
+        "details": details,
+        "selector_id": selector_id,
+        "reference_id": reference_id,
+    }
+    if references:
+        output["non_partial_references"] = references
+    if options:
+        output["options"] = options
+    if path:
+        output["paths"] = [path]
+    return output

@@ -1,6 +1,8 @@
 from pathlib import Path
 
 import pytest
+from mutalyzer_retriever.configuration import settings
+from mutalyzer_retriever.reference import _chromosome_ids
 from mutalyzer_retriever.retriever import NoReferenceError
 
 
@@ -36,6 +38,10 @@ def get_cds_to_mrna(cds_id, timeout=10):
 
 @pytest.fixture(autouse=True)
 def monkey_patches(monkeypatch):
+    monkeypatch.setitem(
+        settings, "MUTALYZER_ASSEMBLY_INDEX_DIR", str(Path(__file__).parent / "data" / "assembly_index")
+    )
+    _chromosome_ids.cache_clear()
     monkeypatch.setattr("mutalyzer_retriever.retriever.retrieve_raw", retrieve_raw)
     monkeypatch.setattr("mutalyzer.description.get_cds_to_mrna", get_cds_to_mrna)
     monkeypatch.setattr("mutalyzer.util.configuration", lambda: None)

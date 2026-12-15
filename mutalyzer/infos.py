@@ -11,6 +11,24 @@ def corrected_reference_id(original_id, corrected_id, path):
     }
 
 
+def sequence_name_to_id(sequence_name, reference_id, path):
+    # chr1_KQ031383v1_fix:g.100del
+    return {
+        "code": "ISEQUENCENAMETOID",
+        "details": f"`{sequence_name}` corrected to {reference_id}.",
+        "paths": [path],
+    }
+
+
+def refseq_available(reference_id, refseq_id, path):
+    # KQ031383.1:g.100del
+    return {
+        "code": "IREFSEQAVAILABLE",
+        "details": f"`{reference_id}` is also available as the RefSeq {refseq_id}, which includes the annotation.",
+        "paths": [path],
+    }
+
+
 def corrected_lrg_reference(original_id, lrg_model, path):
     return {
         "code": "ICORRECTEDLRGREFERENCE",
@@ -163,13 +181,68 @@ def mrna_genomic_tip():
     }
 
 
-def mrna_genomic_difference(selector_id, referece_id):
-    return {
+def _short_differences(differences):
+    """E.g., ": 2 substitutions" for NCBI's "The RefSeq transcript has 2 substitutions ..."."""
+    if not differences:
+        return ""
+    prefix, suffix = "The RefSeq transcript has ", " compared to this genomic sequence"
+    return ": " + differences.removeprefix(prefix).removesuffix(suffix)
+
+
+def references_to_description(references):
+    """E.g., "NW_017363817.1 (GRCh38, MANE Select), NC_060941.1 (T2T-CHM13v2)"."""
+    descriptions = []
+    for reference in references:
+        labels = reference["assemblies"] + ([reference["tag"]] if reference.get("tag") else [])
+        differences = _short_differences(reference.get("differences"))
+        descriptions.append(f"{reference['id']} ({', '.join(labels)}{differences})")
+    return ", ".join(descriptions)
+
+
+def mrna_genomic_difference(selector_id, reference_id, differences=None, references=None):
+    # From the NCBI annotation (its notes), not checked by Mutalyzer.
+    details = f"The NCBI annotation notes differences between the sequences of {selector_id} and {reference_id}"
+    details += f': "{differences}".' if differences else "."
+    references = [r for r in references or [] if r["id"] != reference_id]
+    if references:
+        if "differences" in references[0]:
+            details += (
+                f" {selector_id} is not partial, but has noted differences, on"
+                f" {references_to_description(references)}."
+            )
+        else:
+            details += (
+                f" On {references_to_description(references)}, its NCBI annotation includes no"
+                " note about differences."
+            )
+    info = {
         "code": "IMRNAGENOMICDIFFERENCE",
-        "details": f"There are differences between the sequences of {selector_id} and {referece_id}.",
+        "details": details,
         "selector_id": selector_id,
-        "reference_id": referece_id,
+        "reference_id": reference_id,
     }
+    if references:
+        info["non_partial_references"] = references
+    return info
+
+
+def partial_equivalent(selector_id, reference_id, references=None):
+    # NC_000017.11:g.445933C>T: exon 1 of NM_182705.3 is not on chr17
+    details = (
+        f"`{selector_id}` is partial on `{reference_id}` in the NCBI annotation, so no"
+        " description with it is given."
+    )
+    if references:
+        details += f" It is not partial on {references_to_description(references)}."
+    info = {
+        "code": "IPARTIALSELECTOR",
+        "details": details,
+        "selector_id": selector_id,
+        "reference_id": reference_id,
+    }
+    if references:
+        info["non_partial_references"] = references
+    return info
 
 
 def no_selector(reference_id, selector_id):
@@ -200,4 +273,16 @@ def assembly_chromosome_to_id(assembly_id, chromosome_number, chromosome_id):
     return {
         "code": "ASSEMBLY_CHROMOSOME_TO_ID",
         "details": f"Assembly {assembly_id} and {chromosome_number} corrected to {chromosome_id}.",
+    }
+
+
+def partial_on_chromosome(selector_id, chromosome_id, reference_id):
+    # GRCh38(NM_182705.3):c.8G>A: exon 1 of NM_182705.3 is not on chr17, but on a fix patch
+    return {
+        "code": "IPARTIALCHROMOSOME",
+        "details": f"`{selector_id}` is partial on the chromosome `{chromosome_id}` in the NCBI"
+        f" annotation, so `{reference_id}` is used.",
+        "selector_id": selector_id,
+        "chromosome_id": chromosome_id,
+        "reference_id": reference_id,
     }
