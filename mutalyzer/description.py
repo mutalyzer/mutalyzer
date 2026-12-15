@@ -106,6 +106,7 @@ from .reference import (
     get_sequence_length,
     get_value_by_path,
     index_selector_features,
+    is_feature_inverted,
     is_partial_selector,
     is_selector_in_reference,
     overlap_min_max,
@@ -1293,23 +1294,25 @@ class Description:
         l_min, l_max = overlap_min_max(self.references["reference"], l_min, l_max)
         annotations = self.references["reference"]["annotations"]
         current_selector_id = self.get_selector_id()
-        all_overlapping = list(yield_overlap_ids(self.references["reference"], l_min, l_max))
         # The other overlapping selectors.
-        overlapping = [s for s in all_overlapping if s["id"] != current_selector_id]
+        overlapping = [
+            s
+            for s in yield_overlap_ids(self.references["reference"], l_min, l_max)
+            if s["id"] != current_selector_id
+        ]
         # Index only the overlapping selectors, preserving the first match in the full
         # model; only when to_hgvs_locations looks them up in this same reference model.
         selectors = {}
         if self.references.get(get_reference_id(from_model)) is self.references["reference"]:
             selectors = index_selector_features(annotations, {s["id"] for s in overlapping})
-        for selector in all_overlapping:
-            if other is None:
-                if selector and selector.get("location") and selector["location"].get("strand") == -1:
-                    from_model =  self.de_hgvs_internal_indexing_model_reverse
-            if selector["id"] == current_selector_id:
-                continue
+        for selector in overlapping:
             found = selectors.get(selector["id"])
             # The copy the conversion uses, which may not be the overlapping one.
             used = found[0] if found else selector
+            # A reverse strand one from the variants shifted on that strand, per selector.
+            selector_from_model = from_model
+            if other is None and is_feature_inverted(used):
+                selector_from_model = self.de_hgvs_internal_indexing_model_reverse
             if is_partial_selector(used):
                 self.add_info(
                     infos.partial_equivalent(
@@ -1338,7 +1341,7 @@ class Description:
                         annotations, selector["id"], True, found
                     )
                 converted_model = to_hgvs_locations(
-                    model=from_model,
+                    model=selector_from_model,
                     references=self.references,
                     to_coordinate_system=selector_c_s if found else None,
                     to_selector_id=selector["id"],

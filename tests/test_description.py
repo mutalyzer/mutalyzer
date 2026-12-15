@@ -233,6 +233,26 @@ def test_equivalent_annotation_releases(monkeypatch):
             assert {key: entry[key] for key in annotation} == annotation
 
 
+@pytest.mark.parametrize("reverse_genes", [False, True])
+def test_equivalent_strand_per_selector(monkeypatch, reverse_genes):
+    # A minus strand gene first (MINUS before PLUS) does not shift the PLUS descriptions.
+    retrieve_references = Description.retrieve_references
+
+    def retrieve_and_reorder(self):
+        retrieve_references(self)
+        if reverse_genes:
+            self.references["TEST_REF"]["annotations"]["features"].reverse()
+
+    monkeypatch.setattr(Description, "retrieve_references", retrieve_and_reorder)
+    equivalent = normalize("TEST_REF:g.147_148del")["equivalent_descriptions"]
+    assert sorted(e["description"] for e in equivalent["c"] + equivalent["n"]) == [
+        "TEST_REF(NM_MINUS):c.*27_*28del",
+        "TEST_REF(NM_PLUS):c.13_14del",
+        "TEST_REF(NR_MINUS):n.905_906del",
+        "TEST_REF(NR_PLUS):n.49_50del",
+    ]
+
+
 def test_equivalent_skips_mrna_without_cds():
     # NM_NOCDS (complete, no CDS) overlaps, but has no c. description.
     result = normalize("TEST_REF:g.1360del")
