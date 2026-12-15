@@ -299,6 +299,18 @@ def test_partial_equivalent_references():
     assert "non_partial_references" not in partial_equivalent("NM_1.1", "NC_1.1")
 
 
+def test_check_selector_models_ribosomal_slippage_one_slice():
+    # The chromosome models merge the CDS slices (e.g., OAZ3 on NC_000001.11): still an error.
+    d = Description("NM_004152.3:c.10del")
+    d.retrieve_references()
+    transcript, _ = get_selector_feature_model(d.references["NM_004152.3"]["annotations"], "NM_004152.3")
+    first, second = [f for f in transcript["features"] if f["type"] == "CDS"]
+    first["location"]["end"] = second["location"]["end"]
+    transcript["features"].remove(second)
+    d.pre_conversion_checks()
+    assert [error["code"] for error in d.errors] == ["ECDSSLICES"]
+
+
 def test_check_selector_models_sequence_mismatch(monkeypatch):
     # Only models from the assemblies (cache API) carry sequence_mismatch.
     references = [{"id": "NW_1.1", "assemblies": ["GRCh38"]}]

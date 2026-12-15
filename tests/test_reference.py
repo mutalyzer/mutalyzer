@@ -6,6 +6,7 @@ from mutalyzer.reference import (
     get_non_partial_references,
     get_selector_feature,
     get_selector_feature_model,
+    get_selector_versions,
     index_selector_features,
 )
 
@@ -776,3 +777,19 @@ def test_non_partial_references(monkeypatch):
     assert get_non_partial_references("NM_1.1", "NC_000011.10") == [mane, exact, t2t]
     assert get_non_partial_references("NM_2.1", "NC_000011.10") == [patch, t2t_differences]
     assert get_non_partial_references("NM_3.1", "NC_000011.10") == []
+
+
+def test_get_selector_versions():
+    # Each once (NM_1.2 is in two genes); a version only for an id without one.
+    def mrna(transcript_id, protein_id):
+        return {"id": transcript_id, "type": "mRNA", "features": [{"id": protein_id, "type": "CDS"}]}
+    genes = [
+        {"id": "A", "type": "gene", "features": [mrna("NM_1.2", "NP_1.1"), mrna("NM_1.3", "NP_1.2")]},
+        {"id": "B", "type": "gene", "features": [mrna("NM_1.2", "NP_1.1"), mrna("NM_10.1", "NP_10.1")]},
+    ]
+    model = {"annotations": {"id": "REF", "type": "record", "features": genes}}
+    assert get_selector_versions("NM_1", model) == ["NM_1.2", "NM_1.3"]
+    assert get_selector_versions("NP_1", model) == ["NP_1.1", "NP_1.2"]
+    assert get_selector_versions("NM_1.1", model) == []
+    assert get_selector_versions("NM_1.2", model) == []
+    assert get_selector_versions("A", model) == []

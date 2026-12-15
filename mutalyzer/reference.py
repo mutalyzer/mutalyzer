@@ -538,6 +538,18 @@ def is_selector_in_reference(selector_id, model):
     return False
 
 
+def get_selector_versions(selector_id, model):
+    """
+    The selector ids of the model that are a version of selector_id, if it has none
+    (e.g., NM_003002.4 for NM_003002), each once.
+    """
+    return [
+        reference_selector_id
+        for reference_selector_id in dict.fromkeys(yield_selector_ids(model))
+        if reference_selector_id.rpartition(".")[0] == selector_id
+    ]
+
+
 def yield_selectors(model):
     for gene in yield_gene_models(model):
         if _is_flat_coding_gene(gene):

@@ -4,7 +4,9 @@ import pytest
 from mutalyzer_retriever.configuration import settings
 from mutalyzer_retriever.reference import _chromosome_ids
 
+from mutalyzer.description import Description
 from mutalyzer.normalizer import normalize
+from mutalyzer.reference import get_selector_feature_model
 
 from .commons import code_in, monkey_patches
 from .variants_set import TESTS_ALL
@@ -453,37 +455,14 @@ def test_gene_selector_options_partial_on_reference(monkeypatch):
         "mutalyzer.reference.get_transcript_references", lambda t: [non_partial]
     )
     monkeypatch.setattr(
-        "mutalyzer.description.get_gene_references",
-        lambda gene: (
-            [
-                {
-                    "id": "NG_007485.1",
-                    "assemblies": ["GRCh38"],
-                    "transcripts": [
-                        {"id": "NM_058195.3", "last_annotation_release": {"GRCh38": "1"}}
-                    ],
-                }
-            ]
-            if gene == "CDKN2A"
-            else []
-        ),
-    )
-    monkeypatch.setattr(
         "mutalyzer.reference.get_annotation_releases",
-        lambda r_id, assemblies, last_release=None: {
-            a: "old" if last_release else "new" for a in assemblies
-        },
+        lambda r_id, assemblies, last_release=None: {a: "new" for a in assemblies},
     )
     monkeypatch.setattr(
         "mutalyzer.reference.get_annotation_assemblies",
         lambda r_id, assemblies, last_release=None: {a: f"{a}.p1" for a in assemblies},
     )
     options = normalize("NG_007485.1(CDKN2A):n.204_205insATC")["errors"][0]["options"]
-    older = [o for o in options if o["transcript_id"] == "NM_058195.3"]
-    assert older[0]["last_annotation_release"] == {"GRCh38": "1"}
-    assert older[0]["annotation_releases"] == {"GRCh38": "old"}
-    assert older[0]["annotation_assemblies"] == {"GRCh38": "GRCh38.p1"}
-    assert older[0]["assemblies"] == ["GRCh38"]
     partial = [o for o in options if o.get("partial")]
     assert [o["transcript_id"] for o in partial] == ["NM_000077.4"]
     assert partial[0]["description"].startswith("NG_007485.1(NM_000077.4)")
@@ -495,28 +474,108 @@ def test_gene_selector_options_partial_on_reference(monkeypatch):
     }
 
 
-def test_gene_selector_options_hgnc(monkeypatch):
-    # By the HGNC id of CDKN2A, as by its name: the gene references are by name.
-    monkeypatch.setattr(
-        "mutalyzer.description.get_gene_references",
-        lambda gene: (
-            [
-                {
-                    "id": "NG_007485.1",
-                    "assemblies": ["GRCh38"],
-                    "transcripts": [
-                        {"id": "NM_058195.3", "last_annotation_release": {"GRCh38": "1"}}
-                    ],
-                }
-            ]
-            if gene == "CDKN2A"
-            else []
-        ),
-    )
+def test_gene_selector_options_hgnc():
+    # By the HGNC id of CDKN2A, as by its name.
     by_name = normalize("NG_007485.1(CDKN2A):c.100del")["errors"][0]
     by_hgnc = normalize("NG_007485.1(1787):c.100del")["errors"][0]
     assert by_hgnc["options"] == by_name["options"]
-    assert by_hgnc["options"][0]["last_annotation_release"] == {"GRCh38": "1"}
+
+
+@pytest.mark.parametrize(
+    "description, versions, annotation_of",
+    [
+        (
+            "NG_007485.1(CDKN2A):c.100del",
+            None,
+            {"NM_058195.3": "NM_058195.3", "NM_000077.4": "NM_000077.4"},
+        ),
+        # Versions in different genes, as NM_053280.4 (ODF3) and NM_053280.5 (CIMAP1A).
+        (
+            "NG_012337.1(NM_003002):c.274G>T",
+            ["NM_003002.2", "NM_012459.2"],
+            {"NM_003002.2": "NM_003002.2", "NM_012459.2": "NM_012459.2"},
+        ),
+        # A protein by its transcript.
+        (
+            "NG_012337.1(NP_002993):p.Asp92Tyr",
+            ["NP_002993.1", "NP_036591.2"],
+            {"NP_002993.1": "NM_003002.2", "NP_036591.2": "NM_012459.2"},
+        ),
+    ],
+)
+def test_selector_options_transcript_annotation(
+    monkeypatch, description, versions, annotation_of
+):
+    # Each option with the annotation history of its own transcript.
+    if versions:
+        monkeypatch.setattr(
+            "mutalyzer.description.get_selector_versions", lambda selector_id, model: versions
+        )
+    monkeypatch.setattr(
+        "mutalyzer.description.get_transcript_annotation",
+        lambda reference_id, qualifiers: {"annotation_of": qualifiers.get("transcript")},
+    )
+    d = Description(description)
+    d.retrieve_references()
+    # The test models have no history: each transcript named in its qualifiers instead.
+    annotations = d.references[description.split("(")[0]]["annotations"]
+    for transcript_id in annotation_of.values():
+        transcript, _ = get_selector_feature_model(annotations, transcript_id)
+        transcript["qualifiers"] = {"transcript": transcript_id}
+    d.pre_conversion_checks()
+    options = d.errors[0]["options"]
+    assert {o["transcript_id"]: o["annotation_of"] for o in options} == annotation_of
+
+
+@pytest.mark.parametrize(
+    "description, versions, details, options",
+    [
+        # As written, also n. for a coding transcript (no coordinate system choice).
+        (
+            "NG_012337.1(NM_003002):n.274G>T",
+            ["NM_003002.2", "NM_012459.2"],
+            "`NM_003002` is an invalid selector; it was identified as a `transcript"
+            " accession without a version` selector.",
+            ["NG_012337.1(NM_003002.2):n.274G>T", "NG_012337.1(NM_012459.2):n.274G>T"],
+        ),
+        (
+            "NG_012337.1(NP_002993):p.Asp92Tyr",
+            ["NP_002993.1", "NP_036591.2"],
+            "`NP_002993` is an invalid selector; it was identified as a `protein"
+            " accession without a version` selector.",
+            ["NG_012337.1(NP_002993.1):p.Asp92Tyr", "NG_012337.1(NP_036591.2):p.Asp92Tyr"],
+        ),
+    ],
+)
+def test_selector_versions_options(monkeypatch, description, versions, details, options):
+    # Two accessions of NG_012337.1 as if versions of one.
+    monkeypatch.setattr(
+        "mutalyzer.description.get_selector_versions", lambda selector_id, model: versions
+    )
+    error = normalize(description)["errors"][0]
+    assert error["code"] == "ESELECTOROPTIONS"
+    assert error["details"] == details
+    assert [o["description"] for o in error["options"]] == options
+
+
+def test_selector_versions_options_protein_partial(monkeypatch):
+    # Partial by its transcript, with the non-partial references of that transcript.
+    monkeypatch.setattr(
+        "mutalyzer.description.get_selector_versions",
+        lambda selector_id, model: ["NP_002993.1", "NP_036591.2"],
+    )
+    monkeypatch.setattr(
+        "mutalyzer.description.is_partial_selector", lambda f: f["id"] == "NM_003002.2"
+    )
+    non_partial = {"id": "NW_000001.1", "assemblies": ["GRCh38"]}
+    monkeypatch.setattr(
+        "mutalyzer.reference.get_transcript_references",
+        lambda t: [non_partial] if t == "NM_003002.2" else [],
+    )
+    options = normalize("NG_012337.1(NP_002993):p.Asp92Tyr")["errors"][0]["options"]
+    assert options[0]["partial"]
+    assert options[0]["non_partial_description"] == "NW_000001.1(NP_002993.1):p.Asp92Tyr"
+    assert "partial" not in options[1]
 
 
 def test_gene_selector_options_partial_on_inserted_reference(monkeypatch):

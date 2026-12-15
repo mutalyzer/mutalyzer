@@ -3519,8 +3519,28 @@ TESTS = [
         "keywords": [],
         "input": "NG_012337.3(NM_003002):274+400G>T",
         "errors": [
-            "ENOSELECTORFOUND",
+            "EEXONBOUNDARY",
         ],
+        "to_test": True,
+    },
+    {
+        "keywords": ["selector without a version"],
+        "input": "NG_012337.1(NM_003002):c.274G>T",
+        "normalized": "NG_012337.1(NM_003002.2):c.274G>T",
+        "infos": ["ICORRECTEDSELECTORID"],
+        "to_test": True,
+    },
+    {
+        "keywords": ["selector without a version", "protein"],
+        "input": "NG_012337.1(NP_002993):p.Asp92Tyr",
+        "normalized": "NG_012337.1(NP_002993.1):p.Asp92Tyr",
+        "infos": ["ICORRECTEDSELECTORID"],
+        "to_test": True,
+    },
+    {
+        "keywords": ["selector with a version not on the reference"],
+        "input": "NG_012337.1(NM_003002.1):c.274G>T",
+        "errors": ["ENOSELECTORFOUND"],
         "to_test": True,
     },
     {
@@ -3585,7 +3605,7 @@ TESTS = [
         "input": "ENST00000361899.2:c.40A>G",
         "normalized": "ENST00000361899.2:c.40A>G",
         "rna_description": "ENST00000361899.2:r.(40a>g)",
-        "protein_description": "ENST00000361899.2(ENSP00000354632):p.(Ile14Val)",
+        "protein_description": "ENST00000361899.2(ENSP00000354632.2):p.(Ile14Val)",
         "to_test": True,
     },
     {

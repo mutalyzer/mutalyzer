@@ -165,7 +165,13 @@ TESTS = [
         # codon, which is Trp under the vertebrate mitochondrial translation
         # table 2, but a premature stop under the standard table (1).
         "input": "ENST00000361899.2:p.Trp48=",
-        "normalized": "ENST00000361899.2(ENSP00000354632):p.Trp48=",
+        "normalized": "ENST00000361899.2(ENSP00000354632.2):p.Trp48=",
+        "to_test": True,
+    },
+    {
+        "keywords": ["protein", "selector without a version"],
+        "input": "ENST00000361899.2(ENSP00000354632):p.Trp48=",
+        "normalized": "ENST00000361899.2(ENSP00000354632.2):p.Trp48=",
         "to_test": True,
     },
     # NP_002993.1 has 159 amino acids, its stop codon is Ter160.

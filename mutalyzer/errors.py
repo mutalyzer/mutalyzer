@@ -55,7 +55,7 @@ def selector_options(selector_id, selector_type, options, path, note=None):
     # Gene name with some old format: NG_007485.1(CDKN2A_v001):n.204_205insATC
     # HGNC id: NG_007485.1(1787):n.204_205insATC
     # Check if it should be merged with EGENEASREFERENCEID.
-    # For a transcript accession without a version it could be raised as well.
+    # Accession without a version, more on the reference: NC_000017.11(NM_182705):c.10del
     error = {
         "code": "ESELECTOROPTIONS",
         "details": f"`{selector_id}` is an invalid selector; it was identified as a `{selector_type}` selector.",
@@ -535,11 +535,11 @@ def lengths_difference(length, accepted_difference):
     }
 
 
-def cds_slices(selector_id, exception_message):
+def cds_slices(selector_id):
     # NM_004152.3:c.205_685del
     return {
         "code": "ECDSSLICES",
-        "details": f"`{selector_id}` has non-consecutive CDS slices; annotation exception: {exception_message}."
+        "details": f"Ribosomal slippage is annotated for `{selector_id}` and is currently not supported."
     }
 
 
