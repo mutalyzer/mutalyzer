@@ -7,7 +7,11 @@ from mutalyzer_retriever.reference import (
     get_assembly_chromosome_accession,
     get_assembly_id,
 )
-from mutalyzer_retriever.retriever import extract_feature_model
+from mutalyzer_retriever.retriever import (
+    extract_feature_model,
+    get_chromosome_from_selector,
+    get_transcript_references,
+)
 
 from mutalyzer import errors
 
@@ -79,6 +83,47 @@ def _extract_hgvs_internal_model(obs_seq, ref_seq):
     )
 
 
+def _partial_selector_error(error, description, filter_out, assembly_id):
+    """
+    The partial selector error of the mapped description, with as options `description`
+    mapped onto the references the selector is not partial on, not the mapped description
+    with only its reference swapped (e.g., NM_182705.3 on GRCh37).
+    """
+    if error.get("code") != "EPARTIALSELECTOR":
+        return error
+
+    def in_assembly(reference):
+        return assembly_id in {get_assembly_id(a_id) for a_id in reference["assemblies"]}
+
+    references = error.get("non_partial_references") or []
+    assembly, partial_ids = None, None
+    if assembly_id:
+        # A description on another assembly does not answer for this one.
+        references = [reference for reference in references if in_assembly(reference)]
+        annotated = [
+            reference for reference in get_transcript_references(error["selector_id"])
+            if in_assembly(reference)
+        ]
+        if annotated and all(reference.get("partial") for reference in annotated):
+            assembly = next(
+                a_id for a_id in annotated[0]["assemblies"] if get_assembly_id(a_id) == assembly_id
+            )
+            partial_ids = [reference["id"] for reference in annotated]
+    mapped = [
+        map_description(description, reference["id"], error["selector_id"], "transcript", filter_out)
+        for reference in references
+    ]
+    return errors.partial_selector(
+        error["reference_id"],
+        error["selector_id"],
+        error.get("non_partial_references"),
+        [result["mapped_description"] for result in mapped if "mapped_description" in result],
+        error["paths"][0] if error.get("paths") else None,
+        assembly,
+        partial_ids,
+    )
+
+
 def resolve_reference_id(reference_id, selector_id, slice_to, assembly_id, d):
     """
     Resolves `reference_id` based on the annotations retrieved from the input description
@@ -92,9 +137,13 @@ def resolve_reference_id(reference_id, selector_id, slice_to, assembly_id, d):
             assembly = assembly_id or "GRCH38"
             chr_id = get_assembly_chromosome_accession(assembly, f"chr{chromosome}")
             if chr_id:
-                reference_id = chr_id
                 if selector_id is None:
                     selector_id = d.get_selector_id()
+                # Not the chromosome if the transcript is partial there (e.g., a fix patch
+                # for NM_182705.3 on chr17), as for GRCh38(NM_182705.3) in the normalizer.
+                reference_id = (
+                    selector_id and get_chromosome_from_selector(assembly, selector_id)
+                ) or chr_id
                 if slice_to is None:
                     slice_to = "transcript"
     return reference_id, selector_id, slice_to
@@ -250,7 +299,10 @@ def map_description(
     m_d.normalize(include_extras=False)
     m_d.construct_genomic_equivalent()
     if m_d.errors:
-        return {"errors": m_d.errors, "source": "output"}
+        return {
+            "errors": [_partial_selector_error(error, description, filter_out, assembly_id) for error in m_d.errors],
+            "source": "output",
+        }
     output = {"mapped_description": m_d.normalized_description}
     if m_d.get_selector_model() and m_d.is_selector_model_valid():
         tag = get_mane_tag(m_d.get_selector_model())

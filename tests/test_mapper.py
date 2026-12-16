@@ -1,6 +1,7 @@
 import pytest
 
-from mutalyzer.mapper import map_description
+from mutalyzer.errors import partial_selector
+from mutalyzer.mapper import _partial_selector_error, map_description
 
 from .commons import code_in, monkey_patches
 
@@ -531,3 +532,56 @@ TEST_ERROR = [
 def test_mapper_error(input_params, error_code, source):
     assert code_in(error_code, map_description(*input_params)["errors"])
     assert map_description(*input_params)["source"] == source
+
+
+def test_mapper_assembly_partial_on_chromosome(monkeypatch):
+    # Not the chromosome, since the transcript is partial there (e.g., a fix patch instead).
+    monkeypatch.setattr(
+        "mutalyzer.mapper.get_chromosome_from_selector", lambda a_id, s_id: "NG_012337.3"
+    )
+    output = map_description("NM_003002.4:c.-31del", "GRCH38")
+    assert output["mapped_description"] == "NG_012337.3(NM_003002.4):c.-32_-31T[1]"
+
+
+def test_mapper_partial_selector_options(monkeypatch):
+    # The input mapped onto the reference the selector is not partial on, not the mapped
+    # description with its reference swapped (NM_018195.3 is partial on NG_012337.1).
+    monkeypatch.setattr(
+        "mutalyzer.reference.get_transcript_references",
+        lambda transcript_id: [{"id": "NC_000011.10", "assemblies": ["GRCh38"]}],
+    )
+    calls = []
+    monkeypatch.setattr(
+        "mutalyzer.mapper.map_description",
+        lambda *args: calls.append(args) or {"mapped_description": "NC_000011.10(NM_018195.3):c.1del"},
+    )
+    error = map_description("NG_012337.1:g.200del", "NG_012337.1", "NM_018195.3")["errors"][0]
+    assert error["code"] == "EPARTIALSELECTOR"
+    assert calls == [("NG_012337.1:g.200del", "NC_000011.10", "NM_018195.3", "transcript", False)]
+    assert error["options"] == ["NC_000011.10(NM_018195.3):c.1del"]
+
+
+def test_mapper_partial_selector_assembly(monkeypatch):
+    # Onto GRCh37, where NM_182705.3 is partial on all its sequences: no options on GRCh38.
+    monkeypatch.setattr(
+        "mutalyzer.mapper.get_transcript_references",
+        lambda transcript_id: [
+            {"id": "NC_000017.10", "assemblies": ["GRCh37"], "partial": True},
+            {"id": "NW_003315951.1", "assemblies": ["GRCh37"], "partial": True},
+            {"id": "NW_017363817.1", "assemblies": ["GRCh38"]},
+        ],
+    )
+    monkeypatch.setattr("mutalyzer.mapper.map_description", lambda *args: pytest.fail("mapped"))
+    references = [{"id": "NW_017363817.1", "assemblies": ["GRCh38"], "tag": "MANE Select"}]
+    error = partial_selector(
+        "NC_000017.10", "NM_182705.3", references, ["NW_017363817.1(NM_182705.3):c.-1_1insA"],
+        ("reference", "selector", "id"),
+    )
+    error = _partial_selector_error(error, "NM_182705.3:c.8G>A", True, "GRCH37")
+    assert error["details"] == (
+        "`NM_182705.3` is partial on all GRCh37 sequences it is annotated on (`NC_000017.10`,"
+        " `NW_003315951.1`) in the NCBI annotation. It is not partial on NW_017363817.1 (GRCh38,"
+        " MANE Select)."
+    )
+    assert "options" not in error
+    assert error["non_partial_references"] == references

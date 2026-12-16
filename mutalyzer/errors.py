@@ -557,9 +557,22 @@ def no_cds(reference_id, selector_id, path, selector_type=None):
     }
 
 
-def partial_selector(reference_id, selector_id, references=None, options=None, path=None):
+def partial_selector(
+    reference_id, selector_id, references=None, options=None, path=None,
+    assembly=None, assembly_reference_ids=None,
+):
     # NC_000017.11(NM_182705.3):c.8G>A: exon 1 of NM_182705.3 is not on chr17
-    details = f"`{selector_id}` is partial on `{reference_id}` in the NCBI annotation."
+    if assembly_reference_ids:
+        # Mapped onto an assembly (e.g., NM_182705.3 onto GRCh37): partial on all its sequences.
+        ids = ", ".join(f"`{r_id}`" for r_id in assembly_reference_ids)
+        on = "the only" if len(assembly_reference_ids) == 1 else "all"
+        sequences = "sequence" if len(assembly_reference_ids) == 1 else "sequences"
+        details = (
+            f"`{selector_id}` is partial on {on} {assembly} {sequences} it is annotated on"
+            f" ({ids}) in the NCBI annotation."
+        )
+    else:
+        details = f"`{selector_id}` is partial on `{reference_id}` in the NCBI annotation."
     if references:
         details += f" It is not partial on {references_to_description(references)}."
     output = {

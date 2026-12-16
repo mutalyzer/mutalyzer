@@ -277,6 +277,11 @@ def test_partial_selector():
         "paths": [["reference", "selector", "id"]],
     }
     assert "non_partial_references" not in partial_selector("NC_1.1", "NM_1.1")
+    error = partial_selector("NC_1.1", "NM_1.1", None, None, None, "GRCh38", ["NC_1.1"])
+    assert error["details"] == (
+        "`NM_1.1` is partial on the only GRCh38 sequence it is annotated on (`NC_1.1`) in the"
+        " NCBI annotation."
+    )
 
 
 def test_mrna_genomic_difference_references():
