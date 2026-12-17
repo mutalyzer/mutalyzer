@@ -210,6 +210,11 @@ TEST_SET = [
         ("NM_003002.4:c.30del", None, None, None, True),
         "NC_000011.10(NM_003002.4):c.29_31T[2]",
     ),
+    (
+        # Transcript to a selector: its slice by default (the website example).
+        ("NM_003002.2:c.274G>T", "NG_012337.3", "NM_003002.4", None, True),
+        "NG_012337.3(NM_003002.4):c.274G>T",
+    ),
 ]
 
 

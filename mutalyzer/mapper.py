@@ -146,6 +146,15 @@ def resolve_reference_id(reference_id, selector_id, slice_to, assembly_id, d):
                 ) or chr_id
                 if slice_to is None:
                     slice_to = "transcript"
+    # A transcript record onto a selector (e.g., NM_003002.2 onto NG_012337.3(NM_003002.4)):
+    # its slice, since the transcript aligns poorly with the whole reference (and the LCS
+    # graph gets too large).
+    if (
+        slice_to is None
+        and selector_id
+        and get_coordinate_system_from_reference(d.references["reference"]) in ["c", "n"]
+    ):
+        slice_to = "transcript"
     return reference_id, selector_id, slice_to
 
 
